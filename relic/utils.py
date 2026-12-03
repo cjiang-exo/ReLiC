@@ -21,16 +21,16 @@ class PhotometricDownsampler:
             not np.all(np.isfinite(wl_model)) or np.any(np.diff(wl_model) <= 0)):
             raise ValueError('Atmosphere wavelengths must be finite and strictly increasing.')
         response_wl, transmission = response.T
-        active = np.flatnonzero(transmission > 0.01)
+        active = np.flatnonzero(transmission >= 0.1)
         if not active.size:
-            raise ValueError('Photometric response must have transmission greater than 0.01.')
+            raise ValueError('Photometric response must have transmission greater than 0.1.')
         first, last = active[0], active[-1]
         lower = response_wl[first]
         upper = response_wl[last]
         if first > 0:
-            lower = np.interp(0.01, transmission[first - 1:first + 1], response_wl[first - 1:first + 1])
+            lower = np.interp(0.1, transmission[first - 1:first + 1], response_wl[first - 1:first + 1])
         if last < len(response_wl) - 1:
-            upper = np.interp(0.01, transmission[last:last + 2][::-1], response_wl[last:last + 2][::-1])
+            upper = np.interp(0.1, transmission[last:last + 2][::-1], response_wl[last:last + 2][::-1])
         if wl_model[0] > lower or wl_model[-1] < upper:
             raise ValueError('Atmosphere wavelength grid must cover the photometric response window.')
 
