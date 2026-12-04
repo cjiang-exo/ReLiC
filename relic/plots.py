@@ -196,7 +196,7 @@ class RelicVisualization:
             im_m = ax[1].pcolormesh(d.time, d.wavelength, ffit[i], shading='auto', 
                                     vmin=vmin, vmax=vmax)
             im_z = ax[2].pcolormesh(d.time, d.wavelength, zres, shading='auto',
-                                    vmin=-5, vmax=5, cmap='RdYlBu_r')
+                                    vmin=-4, vmax=4, cmap='RdYlBu_r')
 
             _t = d.time
             disc_cols = where(diff(_t) > 5 * median(diff(_t)))[0]
