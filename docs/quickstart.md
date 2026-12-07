@@ -107,7 +107,7 @@ model_class       = "GuillotFastChem"
 [EXOIRIS]
 instruments = [ "JWST/NIRCam_F322W2", "JWST/NIRCam_F444W"] # instrument name for each dataset 
 wl_range_micron   = [ [], [] ] # crop useful wavelength range (optional)
-time_range_bjd    = [ [], [] ] # crop useful time range (optional)
+time_range_bjd    = [ [], [] ] # optional [start, end] in BJD; endpoints excluded
 noise_groups      = [0, 1] # group datasets with the same instrument setup so they share the same jitter factors
 n_baselines       = [2, 2] # maximum degree of the polynomial baseline (must be ≥ 1)
 rebin_resolutions = [100, 200] # separate resolution for each instrument; set to 0 to use native resolution; -1 for photometric data

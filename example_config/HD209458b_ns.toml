@@ -44,7 +44,8 @@ instruments = [
   "JWST/NIRCam_F322W2", 
   "JWST/NIRCam_F444W"
 ]
-wl_range_micron   = [ [], [3.9, 5.0] ] 
+wl_range_micron   = [ [], [3.9, 5.0] ] # [3.9, inf] for one-side trimming
+time_range_bjd    = [ [], [] ] # [2450000.0, inf] for one-side trimming
 noise_groups      = [0, 1] 
 n_baselines       = [2, 2] # second-order polynomials
 rebin_resolutions = [100, 100] # set to 0 for native resolution. 

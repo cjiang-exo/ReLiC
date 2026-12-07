@@ -167,8 +167,8 @@ class Relic:
     
     def _init_TSData(self) -> TSDataGroup:
         """ 
-        Build a `TSDataGroup` from the raw files, applying wavelength crops,
-        transit masking, normalization, outlier masking, and optional rebinning. 
+        Build a `TSDataGroup` from the raw files, applying wavelength and time
+        crops, transit masking, normalization, outlier masking, and optional rebinning.
         """
 
         def _get_data(data: dict, key_aliases: list[str]) -> np.ndarray:
@@ -232,6 +232,9 @@ class Relic:
             _wlrange = self.cfg["EXOIRIS"]["wl_range_micron"][i] 
             if _wlrange != []:
                 dlist[-1].crop_wavelength(*_wlrange) 
+            time_ranges = self.cfg["EXOIRIS"].get("time_range_bjd")
+            if time_ranges is not None and time_ranges[i] != []:
+                dlist[-1].crop_time(*time_ranges[i])
             dlist[-1].mask_transit(
                 t0  = self.cfg["PLANET"]["transit_epoch_bjd"][0], 
                 p   = self.cfg["PLANET"]["transit_period_d"][0],
