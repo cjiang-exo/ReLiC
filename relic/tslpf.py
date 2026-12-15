@@ -42,7 +42,7 @@ class NewTSLPF(TSLPF):
         self.downsamplers = [
             PhotometricDownsampler(self.wl_model, dataset.response_function)
             if hasattr(dataset, 'response_function') else
-            SpectrumDownsampler(self.wl_model, wl, bw, rpf)
+            SpectrumDownsampler(self.wl_model, wl, bw, rpf, sparse=True)
                 for dataset, wl, bw, rpf in zip(
                     data,
                     self.wavelengths, 

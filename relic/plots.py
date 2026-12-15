@@ -7,7 +7,6 @@ from numpy import ndarray, savetxt, where, diff, median, sqrt
 from astropy.visualization import ZScaleInterval 
 from exoiris import TSData
 from pytransit.orbits import fold
-from relic.utils import PhotometricDownsampler, SpectrumDownsampler 
 
 if TYPE_CHECKING:
     from .core import Relic
@@ -312,27 +311,16 @@ class RelicVisualization:
         ts_modelmaxlike = 100 * self.relic.atmos_model(maxlike_param)  # transit depth [%]
  
         wavelengths = [d.wavelength for d in self.relic.tsdata]
-        binwidths = [d._wl_r_edges - d._wl_l_edges for d in self.relic.tsdata]
-        rpfiles = self.relic.cfg["PATH"]["spec_resolving_power_files"]
-        if len(rpfiles) != len(wavelengths):
-            raise ValueError('Provide one resolving power file entry per dataset.')
-        downsamplers = [
-            PhotometricDownsampler(wl_model, dataset.response_function)
-            if hasattr(dataset, 'response_function') else
-            SpectrumDownsampler(wl_model, wl, bw, rpf)
-                for dataset, wl, bw, rpf in zip(
-                    self.relic.tsdata,
-                    wavelengths, 
-                    binwidths, 
-                    rpfiles
-                )
-        ]
+        downsamplers = self.relic.exoiris._tsa.downsamplers
 
         ts_lowres = [ds.convolve_and_rebin(ts_modelmaxlike).copy() for ds in downsamplers] 
 
         fig, ax = pl.subplots(1, 1, figsize=(6, 4))
 
-        _a_highres, = ax.plot(wl_model, ts_modelmaxlike, c='C1', lw=0.5, alpha=0.5, label=f'original model')
+        windows = self.relic.cfg["ATMOSPHERE"].get("_windows_micron", [])
+        cuts = [np.searchsorted(wl_model, (a[1] + b[0]) / 2) for a, b in zip(windows, windows[1:])]
+        _a_highres, = ax.plot(np.insert(wl_model, cuts, np.nan), np.insert(ts_modelmaxlike, cuts, np.nan),
+                              c='C1', lw=0.5, alpha=0.5, label='original model')
         for dataset, wl, ts in zip(self.relic.tsdata, wavelengths, ts_lowres):
             marker = 'o' if hasattr(dataset, 'response_function') else None
             _a_lowres, = ax.plot(wl, ts, lw=1, marker=marker, label='data-resolution', color='#5e3c99')

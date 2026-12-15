@@ -1,6 +1,19 @@
 """ReLic: atmospheric Retrievals using spectral Light Curves."""
 
-from .core import Priors, Relic, RelicExoIris
+import os
+import sys
+
+# The single-host launchers use fork. Optional MPI auto-detection in scientific
+# dependencies starts a progress thread even without mpiexec. Select their
+# serial import paths only for these launchers, then restore import resolution.
+_serial = os.environ.get("RELIC_SINGLE_HOST") == "1" and "mpi4py" not in sys.modules
+if _serial:
+    sys.modules["mpi4py"] = None
+try:
+    from .core import Priors, Relic, RelicExoIris
+finally:
+    if _serial:
+        del sys.modules["mpi4py"]
 from .tslpf import NewTSLPF
 from .white import NewWhiteLPF
 from .atmosphere import (

@@ -6,7 +6,7 @@ import os
 from astropy import constants as const
 from numpy import array, full_like, logspace, ndarray, where, zeros_like, zeros
 from petitRADTRANS.physical_constants import m_jup, r_jup_mean, r_sun, G as g_const
-from petitRADTRANS.radtrans import Radtrans
+from .chunks import make_radtrans
 from petitRADTRANS.chemistry.pre_calculated_chemistry import PreCalculatedEquilibriumChemistryTable
 from petitRADTRANS.chemistry.utils import compute_mean_molar_masses
 # from petitRADTRANS.physics import temperature_profile_function_guillot 
@@ -47,7 +47,7 @@ class IsothermalFreeChem(BaseAtmosphere):
             *cfg["ATMOSPHERE"]["pressure_bounds_log10bar"], 
             cfg["ATMOSPHERE"]["pressure_layers"]
         )
-        self.radtrans = Radtrans(
+        self.radtrans = make_radtrans(cfg["ATMOSPHERE"],
             pressures                  = self.pressures_bar,
             wavelength_boundaries      = cfg["ATMOSPHERE"]["wavelength_bounds_micron"],
             line_species               = cfg["ATMOSPHERE"]["chemical_species"], 
@@ -139,7 +139,7 @@ class IsothermalEqChem(BaseAtmosphere):
             *cfg["ATMOSPHERE"]["pressure_bounds_log10bar"], 
             cfg["ATMOSPHERE"]["pressure_layers"]
         )
-        self.radtrans = Radtrans(
+        self.radtrans = make_radtrans(cfg["ATMOSPHERE"],
             pressures                  = self.pressures_bar,
             wavelength_boundaries      = cfg["ATMOSPHERE"]["wavelength_bounds_micron"],
             line_species               = cfg["ATMOSPHERE"]["chemical_species"], 
@@ -228,7 +228,7 @@ class IsothermalFastChem(BaseAtmosphere):
             *cfg["ATMOSPHERE"]["pressure_bounds_log10bar"], 
             cfg["ATMOSPHERE"]["pressure_layers"]
         )
-        self.radtrans = Radtrans(
+        self.radtrans = make_radtrans(cfg["ATMOSPHERE"],
             pressures                  = self.pressures_bar,
             wavelength_boundaries      = cfg["ATMOSPHERE"]["wavelength_bounds_micron"],
             line_species               = cfg["ATMOSPHERE"]["chemical_species"], 

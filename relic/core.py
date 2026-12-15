@@ -33,6 +33,7 @@ from .tslpf import NewTSLPF
 from .white import NewWhiteLPF
 from .plots import RelicVisualization
 from .utils import get_maxlike_estimates
+from .chunks import observing_windows
 
 # Noise-model identifiers (from ExoIris)
 NM_WHITE_MARGINALIZED = 0
@@ -57,6 +58,15 @@ class Relic:
         self.debug_mode = debug_mode
         
         self.cfg = self._validate_config(config)
+        t_start = datetime.now()
+        self.raw_data = self._load_raw_data()
+        self.tsdata = self._init_TSData()
+        atmosphere = self.cfg["ATMOSPHERE"]
+        if atmosphere.get("wavelength_bounds_micron", "auto") == "auto":
+            datasets = [self.tsdata] if isinstance(self.tsdata, TSData) else self.tsdata
+            windows = observing_windows(datasets)
+            atmosphere["_windows_micron"] = windows
+            atmosphere["wavelength_bounds_micron"] = [windows[0][0], windows[-1][1]]
         self.atmos_model = self._resolve_atmosphere_class(
             self.cfg['ATMOSPHERE']['model_class'])(self.cfg)
 
@@ -68,9 +78,6 @@ class Relic:
         if self.debug_mode: 
             print("Debug mode enabled.")
         
-        t_start = datetime.now()
-        self.raw_data    = self._load_raw_data()
-        self.tsdata      = self._init_TSData()
         self.ldmodel     = self._init_LDModel()
         self.exoiris     = self._init_ExoIris() 
 
