@@ -32,7 +32,7 @@ apply_ldtk_patch()
 from .tslpf import NewTSLPF
 from .white import NewWhiteLPF
 from .plots import RelicVisualization
-from .utils import get_maxlike_estimates
+from .chunks import observing_windows
 
 # Noise-model identifiers (from ExoIris)
 NM_WHITE_MARGINALIZED = 0
@@ -57,6 +57,15 @@ class Relic:
         self.debug_mode = debug_mode
         
         self.cfg = self._validate_config(config)
+        t_start = datetime.now()
+        self.raw_data = self._load_raw_data()
+        self.tsdata = self._init_TSData()
+        atmosphere = self.cfg["ATMOSPHERE"]
+        if atmosphere.get("wavelength_bounds_micron", "auto") == "auto":
+            datasets = [self.tsdata] if isinstance(self.tsdata, TSData) else self.tsdata
+            windows = observing_windows(datasets)
+            atmosphere["_windows_micron"] = windows
+            atmosphere["wavelength_bounds_micron"] = [windows[0][0], windows[-1][1]]
         self.atmos_model = self._resolve_atmosphere_class(
             self.cfg['ATMOSPHERE']['model_class'])(self.cfg)
 
@@ -68,9 +77,6 @@ class Relic:
         if self.debug_mode: 
             print("Debug mode enabled.")
         
-        t_start = datetime.now()
-        self.raw_data    = self._load_raw_data()
-        self.tsdata      = self._init_TSData()
         self.ldmodel     = self._init_LDModel()
         self.exoiris     = self._init_ExoIris() 
 
@@ -447,7 +453,7 @@ class Relic:
         else:
             raise ValueError("Either initial_population must be provided or npop must be a positive integer.")
 
-        print("\nFitting the spectroscopic light curves using Differential Evolution...")
+        print("\nUsing Differential Evolution to optimize the initial guess...")
 
         self.exoiris._tsa.optimize_global(niter=niter, npop=npop, population=x0, 
             pool=pool, lnpost=lnpost, min_ptp=min_ptp, use_tqdm=use_tqdm, 
@@ -456,7 +462,7 @@ class Relic:
 
     def run_mcmc(self, niter: int = 200, population: Optional[ndarray] = None, 
         thin: int = 1, repeats: int = 1, pool: Optional[Pool] = None, 
-        lnpost: Optional[Callable] = None, use_tqdm: bool = True) -> None:
+        lnpost: Optional[Callable] = None, use_tqdm: bool = True):
         """ 
         Run MCMC sampling, save the results, and generate diagnostic plots.
 
@@ -476,7 +482,11 @@ class Relic:
             Log posterior function for MCMC sampling. Must be provided if pool is not None.
         use_tqdm: bool
             Whether to use tqdm progress bar. Default is True.
-        
+
+        Returns
+        -------
+        (sampler, results)
+            The MCMC sampler and the saved results dictionary.
         """
         print("\nRunning MCMC sampling...")
         if population is None:
@@ -486,23 +496,46 @@ class Relic:
             thin=thin, repeats=repeats, pool=pool, lnpost=lnpost, use_tqdm=use_tqdm,
             leave=True, vectorize=False, save=False)
 
-        self.save_mcmc(overwrite=True)
+        results = self.save_mcmc()
         self.visual.plot_mcmc_lnprob(figname='lnprob.png')
-        maxlike_params = get_maxlike_estimates(self)
+        maxlike_params = results['maxlike_params']
         self.visual.plot_corners(truths=maxlike_params, figname='corners.pdf')
         self.visual.plot_residuals(maxlike_params, figname='residuals.png')
+        self.visual.plot_transmission_spectra(maxlike_params, figname='transmission_spectra.png')
+        return self.exoiris._tsa.sampler, results
 
-    def save_mcmc(self, overwrite: bool = False, config_file: str = None):
-        """Save ExoIris results (and optionally the config) into the output dir."""
-        # Results from ExoIris
-        self.exoiris.save(overwrite=overwrite)
-        outname = os.path.join(self.cfg['PATH']['output_dir'], self.exoiris.name+'.fits')
-        shutil.move(self.exoiris.name+'.fits', outname)
+    def save_mcmc(self):
+        """Save MCMC posterior samples and the maximum-likelihood model."""
+        outname = os.path.join(self.cfg['PATH']['output_dir'], 'mcmc_results.pkl')
 
-        if config_file is not None:
-            outname = os.path.join(self.cfg['PATH']['output_dir'], os.path.basename(config_file))
-            shutil.copy(config_file, outname)
-            print(f"Configuration file copied to {outname}.")
+        tsa = self.exoiris._tsa
+        sampler = tsa.sampler
+        samples = sampler.get_chain(flat=True)
+        log_posteriors = sampler.get_log_prob(flat=True)
+        log_priors = np.array([tsa.lnprior(sample) for sample in samples])
+        log_likelihoods = np.where(
+            (log_priors > -1e99) & (log_posteriors > -1e99),
+            log_posteriors - log_priors, -np.inf,
+        )
+        if not np.any(np.isfinite(log_likelihoods)):
+            raise ValueError('MCMC samples contain no finite likelihoods.')
+        maxlike_params = samples[log_likelihoods.argmax()]
+        results = {
+            'param_names': [parameter.name for parameter in self.exoiris.ps],
+            'maxlike_params': maxlike_params,
+            'bestfit_model': tsa.flux_model(maxlike_params, include_baseline=True),
+            'posterior_samples': samples,
+            'chain': sampler.get_chain(),
+            'log_posterior_chain': sampler.get_log_prob(),
+            'log_weights': np.full(len(samples), -np.log(len(samples))),
+            'log_likelihoods': log_likelihoods,
+            'log_posteriors': log_posteriors,
+        }
+        with open(outname, 'wb') as result_file:
+            pickle.dump(results, result_file)
+        print(f"Sampling results saved to {outname}")
+
+        return results
 
     def run_nautilus(self, prior: Callable, loglikelihood: Callable, pool: Optional[Pool] = None, n_networks: int = 8) -> tuple[NautilusSampler, dict]:
         """ Run nested sampling with Nautilus.
@@ -570,7 +603,9 @@ class Relic:
         self.visual.plot_corners(samples=samples, weights=np.exp(log_w),
                      truths=maxlike_params, figname='corners.pdf')
         self.visual.plot_residuals(maxlike_params, figname='residuals.png')
-        self.visual.plot_transmission_spectra(maxlike_params, figname='transmission_spectra.png')
+        self.visual.plot_transmission_spectra(
+            maxlike_params, figname='transmission_spectra.png',
+            samples=samples, weights=np.exp(log_w - np.max(log_w)))
 
         return sampler, results
 

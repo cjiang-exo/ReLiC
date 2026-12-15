@@ -1,4 +1,5 @@
 import numba
+from scipy.sparse import csr_matrix
 import numpy as np
 from astropy.io import fits
 from astropy.stats import sigma_clip
@@ -15,15 +16,12 @@ from urllib.request import urlretrieve
 
 
 class PhotometricDownsampler:
-    def __init__(self, wl_model: ndarray, response: ndarray):
-        wl_model = np.asarray(wl_model)
-        if (wl_model.ndim != 1 or wl_model.size < 2 or
-            not np.all(np.isfinite(wl_model)) or np.any(np.diff(wl_model) <= 0)):
-            raise ValueError('Atmosphere wavelengths must be finite and strictly increasing.')
+    @staticmethod
+    def window(response):
         response_wl, transmission = response.T
         active = np.flatnonzero(transmission >= 0.1)
         if not active.size:
-            raise ValueError('Photometric response must have transmission greater than 0.1.')
+            raise ValueError('Photometric response must have transmission at least 0.1.')
         first, last = active[0], active[-1]
         lower = response_wl[first]
         upper = response_wl[last]
@@ -31,6 +29,15 @@ class PhotometricDownsampler:
             lower = np.interp(0.1, transmission[first - 1:first + 1], response_wl[first - 1:first + 1])
         if last < len(response_wl) - 1:
             upper = np.interp(0.1, transmission[last:last + 2][::-1], response_wl[last:last + 2][::-1])
+        return lower, upper
+
+    def __init__(self, wl_model: ndarray, response: ndarray):
+        wl_model = np.asarray(wl_model)
+        if (wl_model.ndim != 1 or wl_model.size < 2 or
+            not np.all(np.isfinite(wl_model)) or np.any(np.diff(wl_model) <= 0)):
+            raise ValueError('Atmosphere wavelengths must be finite and strictly increasing.')
+        response_wl, transmission = response.T
+        lower, upper = self.window(response)
         if wl_model[0] > lower or wl_model[-1] < upper:
             raise ValueError('Atmosphere wavelength grid must cover the photometric response window.')
 
@@ -60,7 +67,7 @@ class PhotometricDownsampler:
 
 
 class SpectrumDownsampler:
-    def __init__(self, wl_model: ndarray, wl_data: ndarray, wl_binwidths: ndarray, spec_resolving_power_file: str | None = None, n_sigma=3):
+    def __init__(self, wl_model: ndarray, wl_data: ndarray, wl_binwidths: ndarray, spec_resolving_power_file: str | None = None, n_sigma=3, *, sparse=False):
         """ 
         Parameters
         ----------
@@ -74,6 +81,8 @@ class SpectrumDownsampler:
             Path to the file containing the instrument resolving power at each wavelength in wl_data.
         n_sigma : float
             Number of standard deviations to include in the Gaussian kernel for convolution.
+        sparse : bool
+            Precompute the combined instrument and bin response for repeated evaluations.
         """
 
         _minwl         = wl_data[0] - wl_binwidths[0]
@@ -89,7 +98,17 @@ class SpectrumDownsampler:
         self.convolved_flux = zeros_like(self.wl_model_trim, dtype=float64)
         self.rebinned_flux  = zeros_like(self.wl_data, dtype=float64)
 
-        if not spec_resolving_power_file:  # no convolution, just rebinning
+        self.response_matrix = None
+        if sparse:
+            self._convolve = bool(spec_resolving_power_file)
+            self._sigma = None
+            if self._convolve:
+                wl, rp = loadtxt(spec_resolving_power_file).T
+                self.rp_model = interp(self.wl_model_trim, wl, rp)
+                self._sigma = self.wl_model_trim / self.rp_model / (2 * sqrt(2 * log(2)))
+            self._n_sigma = n_sigma
+            self.response_matrix = self._build_response()
+        elif not spec_resolving_power_file:  # no convolution, just rebinning
             self._convolve = False
         else:  # precompute convolution kernels
             self._convolve = True
@@ -123,7 +142,61 @@ class SpectrumDownsampler:
 
             self.kernels_flat = concatenate(kernel_list).astype(float64)
 
-    def convolve(self, model_flux: ndarray): 
+    def _kernel(self, i):
+        x = self.wl_model_trim
+        if self._sigma is None:
+            return i, np.ones(1)
+        sigma = self._sigma[i]
+        half = self._n_sigma * sigma
+        a = x.searchsorted(x[i] - half)
+        b = x.searchsorted(x[i] + half, side="right")
+        weights = exp(-0.5 * ((x[a:b] - x[i]) / sigma) ** 2)
+        return a, weights / weights.sum()
+
+    def _build_response(self):
+        # Integrate each linear segment over its intersection with the bin.
+        # Compose with the LSF row at each *output* wavelength, never a
+        # single resolving power evaluated at the bin center.
+        x = self.wl_model_trim
+        values, columns, offsets = [], [], [0]
+        row = np.zeros(x.size)
+        for center, width in zip(self.wl_data, self.wl_binwidths):
+            lo, hi = center - width / 2, center + width / 2
+            if width <= 0 or lo < x[0] or hi > x[-1]:
+                raise ValueError("Spectral bin outside the model grid or invalid width")
+            first = x.searchsorted(lo, side="right") - 1
+            last = x.searchsorted(hi)
+            nodes = x[first:last+1]
+            left = np.maximum(nodes[:-1], lo)
+            right = np.minimum(nodes[1:], hi)
+            area = (right - left) / width
+            fraction = ((left - nodes[:-1]) + (right - nodes[:-1])) / (2 * np.diff(nodes))
+            weights = np.zeros(nodes.size)
+            weights[:-1] += area * (1 - fraction)
+            weights[1:] += area * fraction
+            a, b = first, last + 1
+            if self._sigma is None:
+                row[a:b] = weights
+            else:
+                for i, weight in enumerate(weights, first):
+                    start, kernel = self._kernel(i)
+                    end = start + kernel.size
+                    row[start:end] += weight * kernel
+                    a, b = min(a, start), max(b, end)
+            columns.append(np.arange(a, b, dtype=np.int32))
+            values.append(row[a:b].copy())
+            offsets.append(offsets[-1] + b - a)
+            row[a:b] = 0
+        return csr_matrix((concatenate(values), concatenate(columns), offsets),
+                          shape=(len(self.wl_data), len(x)))
+
+    def convolve(self, model_flux: ndarray):
+        if self._convolve and self.response_matrix is not None:
+            flux = model_flux[self.sl_wl]
+            for i in range(len(flux)):
+                start, kernel = self._kernel(i)
+                self.convolved_flux[i] = kernel @ flux[start:start + len(kernel)]
+            return self.convolved_flux
         if self._convolve:
             _convolve_numba(
                 model_flux[self.sl_wl],
@@ -141,6 +214,8 @@ class SpectrumDownsampler:
         return self.rebinned_flux
 
     def convolve_and_rebin(self, model_flux: ndarray):
+        if self.response_matrix is not None:
+            return self.response_matrix @ model_flux[self.sl_wl]
         if self._convolve:
             _convolve_numba(
                 model_flux[self.sl_wl],

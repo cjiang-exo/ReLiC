@@ -7,7 +7,6 @@ from numpy import ndarray, savetxt, where, diff, median, sqrt
 from astropy.visualization import ZScaleInterval 
 from exoiris import TSData
 from pytransit.orbits import fold
-from relic.utils import PhotometricDownsampler, SpectrumDownsampler 
 
 if TYPE_CHECKING:
     from .core import Relic
@@ -247,8 +246,6 @@ class RelicVisualization:
                         metal:float=None, figname:str="ldprofiles.pdf"):
         """
         Plot each spectroscopic dataset and all photometric profiles separately.
-        Parameters default to the configuration values. Return the figures as a
-        list, with the combined photometry figure last when present.
         """
 
         _t = teff if teff is not None else self.relic.cfg['STAR']['teff'][0]
@@ -304,44 +301,52 @@ class RelicVisualization:
         self._save_figure(fig, figname, 'Evolution of posterior probability saved as')
         return fig
 
-    def plot_transmission_spectra(self, maxlike_param:ndarray, 
-                                  figname:str="transmission_spectrum.png" ):
-        """ Plot the best-fit transmission spectrum. """
+    def plot_transmission_spectra(self, maxlike_param:ndarray,
+                                  figname:str="transmission_spectrum.png",
+                                  samples=None, weights=None):
+        """
+        Plot the best-fit spectrum and posterior model standard deviations.
+        """
         
-        wl_model = self.relic.atmos_model.wavelengths
         ts_modelmaxlike = 100 * self.relic.atmos_model(maxlike_param)  # transit depth [%]
  
         wavelengths = [d.wavelength for d in self.relic.tsdata]
-        binwidths = [d._wl_r_edges - d._wl_l_edges for d in self.relic.tsdata]
-        rpfiles = self.relic.cfg["PATH"]["spec_resolving_power_files"]
-        if len(rpfiles) != len(wavelengths):
-            raise ValueError('Provide one resolving power file entry per dataset.')
-        downsamplers = [
-            PhotometricDownsampler(wl_model, dataset.response_function)
-            if hasattr(dataset, 'response_function') else
-            SpectrumDownsampler(wl_model, wl, bw, rpf)
-                for dataset, wl, bw, rpf in zip(
-                    self.relic.tsdata,
-                    wavelengths, 
-                    binwidths, 
-                    rpfiles
-                )
-        ]
+        downsamplers = self.relic.exoiris._tsa.downsamplers
 
         ts_lowres = [ds.convolve_and_rebin(ts_modelmaxlike).copy() for ds in downsamplers] 
 
+        if samples is None:
+            samples = self.relic.exoiris._tsa.sampler.flatchain
+        samples = np.asarray(samples)
+        weights = np.ones(len(samples)) if weights is None else np.asarray(weights, dtype=float)
+        if (samples.ndim != 2 or not len(samples) or weights.shape != (len(samples),)
+                or not np.all(np.isfinite(weights)) or np.any(weights < 0) or not np.any(weights > 0)):
+            raise ValueError('Posterior samples and weights must be nonempty and have valid weights.')
+        weights = weights / np.max(weights)
+        indices = np.random.default_rng().choice(len(samples), size=200, replace=True,
+                                                 p=weights / weights.sum())
+
+        means = [np.zeros_like(ts, dtype=float) for ts in ts_lowres]
+        variances = [np.zeros_like(ts, dtype=float) for ts in ts_lowres]
+        for count, sample_index in enumerate(indices, start=1):
+            model = 100 * self.relic.atmos_model(samples[sample_index])
+            for index, ds in enumerate(downsamplers):
+                lowres = ds.convolve_and_rebin(model)
+                delta = lowres - means[index]
+                means[index] += delta / count
+                variances[index] += delta * (lowres - means[index])
+        uncertainties = [np.sqrt(variance / len(indices)) for variance in variances]
+
         fig, ax = pl.subplots(1, 1, figsize=(6, 4))
 
-        _a_highres, = ax.plot(wl_model, ts_modelmaxlike, c='C1', lw=0.5, alpha=0.5, label=f'original model')
-        for dataset, wl, ts in zip(self.relic.tsdata, wavelengths, ts_lowres):
+        for dataset, wl, ts, uncertainty in zip(self.relic.tsdata, wavelengths, ts_lowres, uncertainties):
             marker = 'o' if hasattr(dataset, 'response_function') else None
             _a_lowres, = ax.plot(wl, ts, lw=1, marker=marker, label='data-resolution', color='#5e3c99')
+            ax.errorbar(wl, ts, yerr=uncertainty, lw=1, alpha=0.3, ms=0, fmt='.k')
 
         ax.set_xlabel('Wavelength [micron]')
         ax.set_ylabel('Transit depth (%)')
-        ax.legend([_a_highres, _a_lowres], ['original model', 'data-resolution'], loc='best', fontsize=8)
-        # if wl_model[-1] / wl_model[0] > 10:
-        #     ax.set_xscale('log')
+        ax.legend([_a_lowres], ['best-fit'], loc='best', fontsize=8) 
         fig.tight_layout()
         self._save_figure(fig, figname, 'A preview of transmission spectra is saved as')
         return fig

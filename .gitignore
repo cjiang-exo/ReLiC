@@ -18,16 +18,14 @@ venv/
 *.log
 *.pdf
 *.png
-*.h5
 output*/
 plots/
 tests/
 /tests/* 
 results/
 data/
-ignore/
-config2/
-config_paper/ 
+ignore/  
+validation/
 
 # OS
 .DS_Store
