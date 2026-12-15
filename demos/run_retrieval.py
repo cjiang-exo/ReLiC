@@ -8,8 +8,8 @@ os.environ["NUMBA_THREADING_LAYER"] = "workqueue"
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ["RELIC_SINGLE_HOST"] = "1"
 
-DEFAULT_CFG = "example_config/HD209458b_ns.toml"
-
+DEFAULT_CFG = "config/HD209458b_ns.toml"
+# DEFAULT_CFG = "config/HD209458b_mcmc.toml" # uncomment to use MCMC
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -17,10 +17,17 @@ if __name__ == "__main__":
     config = parser.parse_args().config
 
     from relic import Relic
-    from relic.parallel import run_parallel
+    from relic.parallel import fit_white, run
 
     relic = Relic(config)
+
     state_vectors = [None] * len(relic.raw_data) 
     relic.update_covariates(state_vectors)
-    sampler, results = run_parallel(relic)
+
+    fit_white(relic)
+
+    relic.run_test(3)
+
+    sampler, results = run(relic)
+
     print("Done!")

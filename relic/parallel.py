@@ -1,4 +1,3 @@
-"""Linux single-host retrieval pools. Import numerical libraries with one thread."""
 from contextlib import contextmanager
 import gc
 import multiprocessing as mp
@@ -50,59 +49,50 @@ def worker_pool(objective, workers, recycle=0):
             gc.unfreeze()
 
 
-def fit_white_parallel(model):
+def fit_white(relic):
     # A tqdm monitor thread started by DE must not survive into the second fork.
-    settings = model.cfg["SAMPLER"]
+    settings = relic.cfg["SAMPLER"]
     workers = settings["npools"]
-    white = model.exoiris._wa
+    white = relic.exoiris._wa
     # Compile the white-light kernels before forking as well.
     white.lnposterior(white.ps.sample_from_prior(1)[0])
     interval = tqdm.monitor_interval
     try:
         tqdm.monitor_interval = 0
         with worker_pool(white.lnposterior, workers) as pool:
-            model.fit_white(pool=pool, lnpost=evaluate)
+            relic.fit_white(pool=pool, lnpost=evaluate)
     finally:
         tqdm.monitor_interval = interval
 
 
 @contextmanager
-def likelihood_pool(model):
+def likelihood_pool(relic):
     """Warm the final masked likelihood once in the parent, then share its pages."""
-    settings = model.cfg["SAMPLER"]
+    settings = relic.cfg["SAMPLER"]
     rng = np.random.default_rng(42)
     for _ in range(5):
-        pv = model.prior_transform(rng.uniform(.25, .75, len(model.exoiris.ps)))
-        value = model.lnlikelihood_ns(pv)
+        pv = relic.prior_transform(rng.uniform(.25, .75, len(relic.exoiris.ps)))
+        value = relic.lnlikelihood_ns(pv)
         if np.isfinite(value) and value > -1e99:
             break
     else:
         raise RuntimeError("No valid likelihood in five parent warm-up calls")
     print(f"Starting {settings['npools']} fork workers, parent log L = {value:.8g}", flush=True)
-    with worker_pool(model.lnlikelihood_ns, settings["npools"],
+    with worker_pool(relic.lnlikelihood_ns, settings["npools"],
                      settings.get("maxtasksperchild", 0)) as pool:
         yield pool
 
 
-def run_parallel(model):
-    """Fit white light, refresh the shared model, and run nested sampling."""
-    if model.cfg["SAMPLER"]["method"] != "nautilus":
-        raise ValueError("run_parallel requires the nautilus sampler")
-    fit_white_parallel(model)
-    model.run_test(3)
-    with likelihood_pool(model) as pool:
-        return model.run_nautilus(prior=model.prior_transform, loglikelihood=evaluate, pool=pool)
-
-
-def run_mcmc_parallel(model):
-    """Fit white light, optimize, and sample MCMC using shared fork workers."""
-    settings = model.cfg["SAMPLER"]
-    if settings["method"] != "emcee":
-        raise ValueError("run_mcmc_parallel requires the emcee sampler")
-    fit_white_parallel(model)
-    model.run_test(3)
-    with worker_pool(model.lnposterior_mcmc, settings["npools"],
-                     settings.get("maxtasksperchild", 0)) as pool:
-        model.run_de(niter=settings["niter_de"], npop=settings["nwalkers"],
-                     lnpost=evaluate, pool=pool)
-        model.run_mcmc(niter=settings["niter_mcmc"], lnpost=evaluate, pool=pool)
+def run(relic):
+    """Run the configured sampler using shared fork workers."""
+    settings = relic.cfg["SAMPLER"]
+    if settings["method"] == "nautilus":
+        with likelihood_pool(relic) as pool:
+            return relic.run_nautilus(prior=relic.prior_transform, loglikelihood=evaluate, pool=pool)
+    if settings["method"] == "emcee":
+        with worker_pool(relic.lnposterior_mcmc, settings["npools"],
+                         settings.get("maxtasksperchild", 0)) as pool:
+            relic.run_de(niter=settings["niter_de"], npop=settings["nwalkers"],
+                         lnpost=evaluate, pool=pool)
+            return relic.run_mcmc(niter=settings["niter_mcmc"], lnpost=evaluate, pool=pool)
+    raise ValueError(f"Unsupported sampler method: {settings['method']!r}")

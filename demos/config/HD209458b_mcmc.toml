@@ -1,11 +1,11 @@
 [PATH]
 lightcurve_files = [
-  "example_data/JWST/NIRCAM_F322W2.h5",
-  "example_data/JWST/NIRCAM_F444W.h5",
+  "data/JWST/NIRCAM_F322W2.h5",
+  "data/JWST/NIRCAM_F444W.h5",
 ]
 spec_resolving_power_files = [  
-  "example_data/resolving_power/NIRCam.dat",
-  "example_data/resolving_power/NIRCam.dat",
+  "data/resolving_power/NIRCam.dat",
+  "data/resolving_power/NIRCam.dat",
 ] # contains two columns: wavelength (micron) and resolving power 
 output_dir = "results/demo_mcmc/"
 
@@ -86,12 +86,12 @@ method      = "emcee"
 npools      = 8 
 maxtasksperchild = 0
 niter_white = 2000  
-niter_de    = 200
-nwalkers    = 100
-niter_mcmc  = 2000
+niter_de    = 100
+nwalkers    = 32
+niter_mcmc  = 500
 
 [FASTCHEM]
-element_abundances = "example_data/fastchem/lodders_2025.dat"
-logk = "example_data/fastchem/logK.dat"
-logk_condensates = "example_data/fastchem/logK_condensates.dat"
+element_abundances = "data/fastchem/lodders_2025.dat"
+logk = "data/fastchem/logK.dat"
+logk_condensates = "data/fastchem/logK_condensates.dat"
 condensation_mode = "no_condensation"
