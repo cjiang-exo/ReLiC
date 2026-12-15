@@ -89,5 +89,20 @@ def run_parallel(model):
     if model.cfg["SAMPLER"]["method"] != "nautilus":
         raise ValueError("run_parallel requires the nautilus sampler")
     fit_white_parallel(model)
+    model.run_test(3)
     with likelihood_pool(model) as pool:
         return model.run_nautilus(prior=model.prior_transform, loglikelihood=evaluate, pool=pool)
+
+
+def run_mcmc_parallel(model):
+    """Fit white light, optimize, and sample MCMC using shared fork workers."""
+    settings = model.cfg["SAMPLER"]
+    if settings["method"] != "emcee":
+        raise ValueError("run_mcmc_parallel requires the emcee sampler")
+    fit_white_parallel(model)
+    model.run_test(3)
+    with worker_pool(model.lnposterior_mcmc, settings["npools"],
+                     settings.get("maxtasksperchild", 0)) as pool:
+        model.run_de(niter=settings["niter_de"], npop=settings["nwalkers"],
+                     lnpost=evaluate, pool=pool)
+        model.run_mcmc(niter=settings["niter_mcmc"], lnpost=evaluate, pool=pool)

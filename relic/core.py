@@ -32,7 +32,6 @@ apply_ldtk_patch()
 from .tslpf import NewTSLPF
 from .white import NewWhiteLPF
 from .plots import RelicVisualization
-from .utils import get_maxlike_estimates
 from .chunks import observing_windows
 
 # Noise-model identifiers (from ExoIris)
@@ -493,23 +492,51 @@ class Relic:
             thin=thin, repeats=repeats, pool=pool, lnpost=lnpost, use_tqdm=use_tqdm,
             leave=True, vectorize=False, save=False)
 
-        self.save_mcmc(overwrite=True)
+        results = self.save_mcmc(overwrite=True)
         self.visual.plot_mcmc_lnprob(figname='lnprob.png')
-        maxlike_params = get_maxlike_estimates(self)
+        maxlike_params = results['maxlike_params']
         self.visual.plot_corners(truths=maxlike_params, figname='corners.pdf')
         self.visual.plot_residuals(maxlike_params, figname='residuals.png')
 
     def save_mcmc(self, overwrite: bool = False, config_file: str = None):
-        """Save ExoIris results (and optionally the config) into the output dir."""
-        # Results from ExoIris
-        self.exoiris.save(overwrite=overwrite)
-        outname = os.path.join(self.cfg['PATH']['output_dir'], self.exoiris.name+'.fits')
-        shutil.move(self.exoiris.name+'.fits', outname)
+        """Save MCMC posterior samples and the maximum-likelihood model."""
+        outname = os.path.join(self.cfg['PATH']['output_dir'], 'mcmc_results.pkl')
+        if os.path.exists(outname) and not overwrite:
+            raise FileExistsError(f"MCMC results already exist: {outname}")
+
+        tsa = self.exoiris._tsa
+        sampler = tsa.sampler
+        samples = sampler.get_chain(flat=True)
+        log_posteriors = sampler.get_log_prob(flat=True)
+        log_priors = np.array([tsa.lnprior(sample) for sample in samples])
+        log_likelihoods = np.where(
+            (log_priors > -1e99) & (log_posteriors > -1e99),
+            log_posteriors - log_priors, -np.inf,
+        )
+        if not np.any(np.isfinite(log_likelihoods)):
+            raise ValueError('MCMC samples contain no finite likelihoods.')
+        maxlike_params = samples[log_likelihoods.argmax()]
+        results = {
+            'param_names': [parameter.name for parameter in self.exoiris.ps],
+            'maxlike_params': maxlike_params,
+            'bestfit_model': tsa.flux_model(maxlike_params, include_baseline=True),
+            'posterior_samples': samples,
+            'chain': sampler.get_chain(),
+            'log_posterior_chain': sampler.get_log_prob(),
+            'log_weights': np.full(len(samples), -np.log(len(samples))),
+            'log_likelihoods': log_likelihoods,
+            'log_posteriors': log_posteriors,
+        }
+        with open(outname, 'wb') as result_file:
+            pickle.dump(results, result_file)
+        print(f"Sampling results saved to {outname}")
 
         if config_file is not None:
             outname = os.path.join(self.cfg['PATH']['output_dir'], os.path.basename(config_file))
             shutil.copy(config_file, outname)
             print(f"Configuration file copied to {outname}.")
+
+        return results
 
     def run_nautilus(self, prior: Callable, loglikelihood: Callable, pool: Optional[Pool] = None, n_networks: int = 8) -> tuple[NautilusSampler, dict]:
         """ Run nested sampling with Nautilus.

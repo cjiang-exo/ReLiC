@@ -242,7 +242,7 @@ random_params, log_likelihoods = relic.run_test(3)
 
 ### 4.4 Run the sampler
 
-Below is an example of running `nautilus` nested sampling with multiprocessing. As before, the likelihood and prior-transform functions must be defined at the module level:
+Below is an example of running `nautilus` nested sampling with multiprocessing. The likelihood and prior-transform functions must be defined at the module level:
 
 ```python
 def loglikelihood(pv):
@@ -260,7 +260,9 @@ with Pool(relic.cfg["SAMPLER"]["npools"], maxtasksperchild=100) as pool:
 
 The output `results` is a dictionary containing posterior samples, log weights, and other summary statistics. The method saves the dictionary as `ns_results.pkl`, then generates `corners.pdf`, `residuals.png`, and `transmission_spectra.png` in `output_dir`.
 
-As a reference: with two JWST NIRCam datasets (2.5–5.0 μm), a retrieval with `n_live_points=240`, `npools=60`, and 10 chemical species takes roughly 10 hours.
+For an emcee retrieval, run `python pipeline_mcmc.py` from `demos/`. The output is saved as `mcmc_results.pkl`. Its `posterior_samples`, `param_names`, `log_likelihoods`, `maxlike_params`, and `bestfit_model` follow the nested-sampling format. `log_weights` are equal normalized weights; unlike nested sampling, MCMC does not estimate the evidence. The file also contains `log_posteriors`, `chain` (iteration, walker, parameter), and `log_posterior_chain` (iteration, walker).
+
+For reference, the demo program runs for about 10 minutes on a Linux laptop (CPU 1.90 GHz) and uses 1–2 GB of memory.
 
 > **Note:** We have observed a small, random memory leak in the likelihood function. For retrievals that involve millions of likelihood evaluations, set `maxtasksperchild` so worker processes are periodically recycled. `maxtasksperchild=100` is a safe default for most cases.
 
