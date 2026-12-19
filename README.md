@@ -31,12 +31,12 @@ conda create --name relic python=3.12
 conda activate relic
 conda install -c conda-forge openmpi
 ```
-First, you would need to install petitRADTRANS (V3). See [petitRADTRANS installation](https://petitradtrans.readthedocs.io/en/latest/content/installation.html) for details.
+This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev. Install Git and a C++ compiler, then install ReLiC. Configure the pRT input data directory and opacity files as described in the [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html).
 
-Then, install ReLiC and other dependencies in the development mode:
+ReLiC enables JAX 64-bit support at import. Import ReLiC before pRT or set `JAX_ENABLE_X64=1` before starting Python. The first call for each spectrum shape includes compilation. The LBL backend uses pRT's resident opacity arrays and eight blocks per observing window. Spawned workers each hold a copy of the model. Start with a small `npools` and check memory usage before increasing it. Keep the launcher inside an `if __name__ == "__main__"` guard.
 
 ```bash
-git clone https://github.com/cjiang-exo/ReLiC.git
+git clone -b test https://github.com/cjiang-exo/ReLiC.git
 cd ReLiC 
 pip install -e .
 ```

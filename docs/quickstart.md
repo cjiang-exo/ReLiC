@@ -19,7 +19,7 @@ Each observation's spectral light curves should be stored in an HDF5 file contai
 
 ## 2. Prepare your atmospheric model (optional)
 
-`relic.atmosphere` provides several built-in atmospheric models based on [`petitRADTRANS`](https://petitradtrans.readthedocs.io/en/latest/). The atmospheric models must inherit from `BaseAtmosphere` and implement `__call__(pv) -> ndarray` returning 1D transit depth array.
+`relic.atmosphere` provides several built-in atmospheric models based on [`petitRADTRANS`](https://petitradtrans.readthedocs.io/en/jax_dev/). The atmospheric models must inherit from `BaseAtmosphere` and implement `__call__(pv) -> ndarray` returning 1D transit depth array.
 
 | Model Class | Temperature-pressure profile | Chemistry | 
 |---|---|---| 

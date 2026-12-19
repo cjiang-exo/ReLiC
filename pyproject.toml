@@ -16,7 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Astronomy",
 ]
-requires-python = ">= 3.10"
+requires-python = ">=3.12"
 
 dependencies = [ 
     "exoiris==1.1.1",
@@ -26,7 +26,9 @@ dependencies = [
     "matplotlib",
     "h5py",
     "corner", 
-    "petitRADTRANS",
+    "petitRADTRANS @ git+https://gitlab.com/mauricemolli/petitRADTRANS.git@80fd8fcab91f51854076a0a9bae223b4f9ec59db",
+    "jax>=0.10.0",
+    "dill",
     "nautilus-sampler",
     "mpi4py",
     "pyfastchem",

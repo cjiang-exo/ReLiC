@@ -6,10 +6,9 @@ import os
 from astropy import constants as const
 from numpy import array, full_like, logspace, ndarray, where, zeros_like, zeros
 from petitRADTRANS.physical_constants import m_jup, r_jup_mean, r_sun, G as g_const
-from .chunks import make_radtrans
+from .chunks import make_radtrans, transit_radii
 from petitRADTRANS.chemistry.pre_calculated_chemistry import PreCalculatedEquilibriumChemistryTable
 from petitRADTRANS.chemistry.utils import compute_mean_molar_masses
-# from petitRADTRANS.physics import temperature_profile_function_guillot 
 from pytransit.orbits import as_from_rhop
 import pyfastchem as fc
 
@@ -34,6 +33,12 @@ class BaseAtmosphere:
     def get_temperatures(*args, **kwargs) -> ndarray:
         """ Calculate a temperature-pressure profile. """
         raise NotImplementedError()
+
+    def _transit_radii(self, **kwargs):
+        # pRT 4 treats analytic clouds as global unless explicitly made patchy.
+        wavelengths, radii, extra = transit_radii(
+            self.radtrans, make_analytical_clouds_patchy=True, **kwargs)
+        return wavelengths, array(radii), {key: array(value) for key, value in extra.items()}
 
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 class IsothermalFreeChem(BaseAtmosphere):
@@ -61,10 +66,10 @@ class IsothermalFreeChem(BaseAtmosphere):
             "He": full_like(self.pressures_bar, 0.238),
         }
         self.mass_fractions.update({
-            sp: full_like(self.pressures_bar, 1e-3) for sp in self.radtrans._line_species
+            sp: full_like(self.pressures_bar, 1e-3) for sp in self.radtrans.line_species
         })
 
-        self.wavelengths      = self.radtrans.get_wavelengths() * 1e4 # micron
+        self.wavelengths      = array(self.radtrans.get_wavelengths()) * 1e4 # micron
         self.planet_radius_cm = cfg["FIXED_PARAMETERS"]["planet_radius_rjup"] * r_jup_mean
         self.star_radius_cm   = cfg["FIXED_PARAMETERS"]["star_radius_rsun"] * r_sun
         self._cgravity        = g_const * m_jup / self.planet_radius_cm**2 
@@ -82,7 +87,7 @@ class IsothermalFreeChem(BaseAtmosphere):
 
         temperatures = self.get_temperatures(self.pressures_bar, atm_params[5])
 
-        line_species = self.radtrans._line_species
+        line_species = self.radtrans.line_species
         mmrs = 10.0 ** atm_params[6:6+len(line_species)]
 
         for sp, mmr in zip(line_species, mmrs):
@@ -102,7 +107,7 @@ class IsothermalFreeChem(BaseAtmosphere):
 
         mmw = compute_mean_molar_masses(self.mass_fractions)
 
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = self.mass_fractions,
             mean_molar_masses           = mmw,
@@ -157,7 +162,7 @@ class IsothermalEqChem(BaseAtmosphere):
             full                = False
         )
 
-        self.wavelengths      = self.radtrans.get_wavelengths() * 1e4 # micron
+        self.wavelengths      = array(self.radtrans.get_wavelengths()) * 1e4 # micron
         self.planet_radius_cm = cfg["FIXED_PARAMETERS"]["planet_radius_rjup"] * r_jup_mean
         self.star_radius_cm   = cfg["FIXED_PARAMETERS"]["star_radius_rsun"] * r_sun
         self.quench_id        = where(self.pressures_bar >= 5E-8)[0][0]
@@ -187,13 +192,14 @@ class IsothermalEqChem(BaseAtmosphere):
         ) 
 
         # quenching the chemistry above 5e-8 bar
-        for sp in self.radtrans._line_species: 
+        for sp in self.radtrans.line_species:
+            mass_fractions[sp] = array(mass_fractions[sp])
             mass_fractions[sp][:self.quench_id] = mass_fractions[sp][self.quench_id]
 
         mmw = compute_mean_molar_masses(mass_fractions)
 
         # allow for partial cloud coverage
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = mmw,
@@ -237,11 +243,14 @@ class IsothermalFastChem(BaseAtmosphere):
             line_opacity_mode          = cfg["ATMOSPHERE"]["opacity_mode"], 
         )
 
-        self.wavelengths      = self.radtrans.get_wavelengths() * 1e4 # micron
+        self.wavelengths      = array(self.radtrans.get_wavelengths()) * 1e4 # micron
         self.planet_radius_cm = cfg["FIXED_PARAMETERS"]["planet_radius_rjup"] * r_jup_mean 
         self.star_radius_cm   = cfg["FIXED_PARAMETERS"]["star_radius_rsun"] * r_sun 
         self._cgravity        = g_const * m_jup / self.planet_radius_cm**2   
         
+        self._init_fastchem(cfg)
+
+    def _init_fastchem(self, cfg):
         logk_path = os.path.expanduser(cfg["FASTCHEM"]["logk"])
         elem_path = os.path.expanduser(cfg["FASTCHEM"]["element_abundances"])
         cond_path = os.path.expanduser(cfg["FASTCHEM"].get("logk_condensates", "none"))
@@ -298,8 +307,17 @@ class IsothermalFastChem(BaseAtmosphere):
         self._gas_num_density = zeros((n_layers, n_spec))  
         self._gas_mass_frac   = zeros((n_layers, n_spec)) 
         self._mass_frac_dict  = { 
-            n: zeros_like(self.pressures_bar) for n in ['H2', 'He', 'H', 'H-', 'e-'] + self.radtrans._line_species
+            n: zeros_like(self.pressures_bar) for n in ['H2', 'He', 'H', 'H-', 'e-'] + list(self.radtrans.line_species)
         }
+
+    def __getstate__(self):
+        # FastChem holds native objects that cannot be sent to spawned workers.
+        return {k: v for k, v in vars(self).items()
+                if k not in ("fastchem", "fastchem_input", "fastchem_output")}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._init_fastchem(self.cfg)
 
     def __call__(self, pv: ndarray, return_contribution: bool = False):
         ''' Input pv and return transit depths.
@@ -321,7 +339,7 @@ class IsothermalFastChem(BaseAtmosphere):
 
         mass_fractions = self.get_mass_fractions(metallicity, co_ratio, temperatures)
  
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = self.mmw,
@@ -398,7 +416,7 @@ class GuillotFreeChem(IsothermalFreeChem):
             gravity = ref_gravity,
         ) 
 
-        line_species = self.radtrans._line_species
+        line_species = self.radtrans.line_species
         mmrs = 10.0 ** atm_params[8:8+len(line_species)]
 
         for sp, mmr in zip(line_species, mmrs):
@@ -417,7 +435,7 @@ class GuillotFreeChem(IsothermalFreeChem):
 
         mmw = compute_mean_molar_masses(self.mass_fractions)
 
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = self.mass_fractions,
             mean_molar_masses           = mmw,
@@ -471,7 +489,7 @@ class GuillotFastChem(IsothermalFastChem):
 
         mass_fractions = self.get_mass_fractions(metallicity, co_ratio, temperatures)
  
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = self.mmw,
@@ -531,12 +549,13 @@ class GuillotEqChem(IsothermalEqChem):
         ) 
 
         # quenching the chemistry above 5e-8 bar
-        for sp in self.radtrans._line_species: 
+        for sp in self.radtrans.line_species:
+            mass_fractions[sp] = array(mass_fractions[sp])
             mass_fractions[sp][:self.quench_id] = mass_fractions[sp][self.quench_id]
 
         mmw = compute_mean_molar_masses(mass_fractions)
  
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = mmw,
@@ -576,7 +595,7 @@ class M09FreeChem(IsothermalFreeChem):
 
         temperatures = self.get_temperatures(self.pressures_bar, *atm_params[5:10])
 
-        line_species = self.radtrans._line_species
+        line_species = self.radtrans.line_species
         mmrs = 10.0 ** atm_params[10:10+len(line_species)]
 
         for sp, mmr in zip(line_species, mmrs):
@@ -595,7 +614,7 @@ class M09FreeChem(IsothermalFreeChem):
 
         mmw = compute_mean_molar_masses(self.mass_fractions)
 
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = self.mass_fractions,
             mean_molar_masses           = mmw,
@@ -642,7 +661,7 @@ class M09FastChem(IsothermalFastChem):
 
         mass_fractions = self.get_mass_fractions(metallicity, co_ratio, temperatures)
  
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = self.mmw,
@@ -696,12 +715,13 @@ class M09EqChem(IsothermalEqChem):
         ) 
 
         # quenching the chemistry above 5e-8 bar
-        for sp in self.radtrans._line_species: 
+        for sp in self.radtrans.line_species:
+            mass_fractions[sp] = array(mass_fractions[sp])
             mass_fractions[sp][:self.quench_id] = mass_fractions[sp][self.quench_id]
 
         mmw = compute_mean_molar_masses(mass_fractions)
  
-        _, transit_radius_cm, _add = self.radtrans.calculate_transit_radii(
+        _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
             mass_fractions              = mass_fractions,
             mean_molar_masses           = mmw,
