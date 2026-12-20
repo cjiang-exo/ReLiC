@@ -1,16 +1,40 @@
-from contextlib import contextmanager
-import dill
-from io import BytesIO
-from pytransit.param.parameter import ParameterSet
 import multiprocessing as mp
 import os
 import warnings
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import dill
 import numpy as np
+from pytransit.param.parameter import ParameterSet
 from tqdm import tqdm
+
+from ._pool_arrays import array_loader, shared_inputs
 
 
 _objective = None
+
+
+def _report_memory(stage, pool=None):
+    """Optional Linux snapshots, outside the per-likelihood hot path."""
+    if os.getenv("RELIC_POOL_STATS") != "1":
+        return
+    pids = [os.getpid()]
+    if pool is not None:
+        pids.extend(p.pid for p in pool._pool if p.is_alive())
+    try:
+        totals = np.zeros(3)
+        for pid in pids:
+            lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+            fields = {line.split(":")[0]: int(line.split()[1]) for line in lines[1:]}
+            totals += [fields["Rss"], fields["Pss"],
+                       fields["Private_Clean"] + fields["Private_Dirty"]]
+        rss, pss, uss = totals / 1024
+        print(f"RELIC {stage} ({len(pids)} processes) RSS={rss:.1f} "
+              f"PSS={pss:.1f} USS={uss:.1f} MiB", flush=True)
+    except (OSError, KeyError, ValueError) as exc:
+        warnings.warn(f"Pool memory statistics unavailable: {exc}")
 
 
 def evaluate(vector):
@@ -22,7 +46,7 @@ def evaluate(vector):
 
 @contextmanager
 def worker_pool(objective, workers, recycle=0):
-    """Share the objective with workers and PyTransit's serial initial population."""
+    """Yield a spawn pool, or None for a single non-recycling worker."""
     global _objective
     if type(workers) is not int or workers < 1:
         raise ValueError("npools must be a positive integer")
@@ -32,40 +56,76 @@ def worker_pool(objective, workers, recycle=0):
     if available and workers > available:
         warnings.warn(f"Requested {workers} workers with only {available} CPUs available")
     # Forking a process after JAX has started its thread pools can deadlock.
-    ctx = mp.get_context("spawn")
     previous, _objective = _objective, objective
     try:
-        with ctx.Pool(workers, initializer=_init_worker, initargs=(_serialize(objective),),
-                      maxtasksperchild=recycle or None) as pool:
-            yield pool
+        _report_memory("before pool")
+        if workers == 1 and not recycle:
+            yield None
+            return
+        ctx = mp.get_context("spawn")
+        # Pool holds its initargs for the lifetime of the pool. Pass a path,
+        # never a multi-GiB pickle. Keep it available for replacement workers.
+        root = os.getenv("RELIC_POOL_DIR") or os.getenv("TMPDIR")
+        if not root and os.access("/var/tmp", os.W_OK | os.X_OK):
+            root = "/var/tmp"
+        with TemporaryDirectory(prefix="relic-pool-", dir=root) as folder:
+            path = Path(folder) / "objective.pkl"
+            target = _worker_objective(objective)
+            with shared_inputs(target, path.parent) as persistent_id:
+                with path.open("wb") as stream:
+                    _serialize(target, stream, persistent_id)
+                _report_memory("after serialization")
+                with ctx.Pool(workers, initializer=_init_worker, initargs=(path,),
+                              maxtasksperchild=recycle or None) as pool:
+                    try:
+                        yield pool
+                    finally:
+                        _report_memory("before shutdown", pool)
     finally:
         _objective = previous
 
 
-def _serialize(objective):
-    # ParameterSet.extend checks frozen before pickle normally restores it.
-    def save_parameters(pickler, params):
-        pickler.save_reduce(ParameterSet, (list(params),), state=vars(params), obj=params)
-
+def _worker_objective(objective):
     # Send only the fitted likelihood. Relic also owns open HDF5 input files.
     from .core import Relic
     method = getattr(objective, "__func__", None)
     if method is Relic.lnlikelihood_ns:
-        objective = objective.__self__.exoiris._tsa.lnlikelihood_ns
-    elif method is Relic.lnposterior_mcmc:
-        objective = objective.__self__.exoiris._tsa.lnposterior
+        return objective.__self__.exoiris._tsa.lnlikelihood_ns
+    if method is Relic.lnposterior_mcmc:
+        return objective.__self__.exoiris._tsa.lnposterior
+    return objective
 
-    stream = BytesIO()
+
+def _serialize(objective, stream, persistent_id):
+    # ParameterSet.extend checks frozen before pickle normally restores it.
+    def save_parameters(pickler, params):
+        pickler.save_reduce(ParameterSet, (list(params),), state=vars(params), obj=params)
+
     pickler = dill.Pickler(stream)
+    pickler.persistent_id = persistent_id
     pickler.dispatch = pickler.dispatch.copy()
     pickler.dispatch[ParameterSet] = save_parameters
     pickler.dump(objective)
-    return stream.getvalue()
 
 
-def _init_worker(payload):
+def _init_worker(path):
     global _objective
-    _objective = dill.loads(payload)
+    try:
+        with path.open("rb") as stream:
+            reader = dill.Unpickler(stream)
+            reader.persistent_load = array_loader(path.parent)
+            _objective = reader.load()
+    except Exception as exc:
+        # An initializer exception would make Pool spawn replacements forever.
+        # Return the failure to the parent via the normal task result instead.
+        message = f"Cannot load ReLiC worker model from {path}: {exc}"
+
+        def failed(vector):
+            raise RuntimeError(message)
+
+        _objective = failed
+        return
+    _report_memory(f"worker {os.getpid()} initialized")
 
 
 def fit_white(relic):
@@ -98,7 +158,7 @@ def likelihood_pool(relic):
             break
     else:
         raise RuntimeError("No valid likelihood in five parent warm-up calls")
-    print(f"Starting {settings['npools']} spawn workers, parent log L = {value:.8g}", flush=True)
+    print(f"Likelihood pool size {settings['npools']}, parent log L = {value:.8g}", flush=True)
     with worker_pool(relic.lnlikelihood_ns, settings["npools"],
                      settings.get("maxtasksperchild", 0)) as pool:
         yield pool

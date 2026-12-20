@@ -33,7 +33,7 @@ conda install -c conda-forge openmpi
 ```
 This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev. Install Git and a C++ compiler, then install ReLiC. Configure the pRT input data directory and opacity files as described in the [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html).
 
-ReLiC enables JAX 64-bit support at import. Import ReLiC before pRT or set `JAX_ENABLE_X64=1` before starting Python. The first call for each spectrum shape includes compilation. The LBL backend uses pRT's resident opacity arrays and eight blocks per observing window. Spawned workers each hold a copy of the model. Start with a small `npools` and check memory usage before increasing it. Keep the launcher inside an `if __name__ == "__main__"` guard.
+ReLiC enables JAX 64-bit support at import. Import ReLiC before pRT or set `JAX_ENABLE_X64=1` before starting Python. The first call for each spectrum shape includes compilation. The LBL backend uses eight blocks per observing window.
 
 ```bash
 git clone -b test https://github.com/cjiang-exo/ReLiC.git
@@ -45,29 +45,34 @@ pip install -e .
 
 ## Usage and examples
 
-Basic usage:
+Use the pool managed by ReLiC so each spawned worker loads the model once.
 ```python
-''' Please prepare the configuration file (input_config.toml) before running the script. '''
+import os
+os.environ["RELIC_SINGLE_HOST"] = "1"
 
-from relic import Relic
-from multiprocessing import Pool
+if __name__ == "__main__":
+    from relic import Relic
+    from relic.parallel import fit_white, run
 
-relic = Relic('input_config.toml')
-
-def loglikelihood(pv):
-    return relic.lnlikelihood_ns(pv)
-def prior_transform(uv):
-    return relic.prior_transform(uv)
-
-with Pool(8) as pool:
-    sampler, results = relic.run_nautilus(
-        prior         = prior_transform,
-        loglikelihood = loglikelihood,
-        pool          = pool,
-    )
+    model = Relic("input_config.toml")
+    model.update_covariates([None] * len(model.raw_data))
+    fit_white(model)
+    sampler, results = run(model)
 ```
 
-An example retrieval script can be found: [`example_scripts/pipeline_ns.py`](example_scripts/pipeline_ns.py)
+See [the example launcher](demos/run_retrieval.py) for thread limits. Supply your own covariates if required.
+
+### Single-host memory settings
+
+Set `npools = 1` in `[SAMPLER]` for serial execution. 
+
+| Environment variable | Purpose |
+|---|---|
+| `RELIC_POOL_DIR` | Existing writable directory on a local disk. Defaults to `TMPDIR`, then writable `/var/tmp`, then the system temporary directory. Allow space for a serialized model per concurrent pool. Avoid RAM-backed filesystems for large LBL runs. |
+| `RELIC_POOL_MMAP=0` | Disable array mapping and retain file-based model transfer for compatibility checks. |
+| `RELIC_POOL_STATS=1` | Print Linux RSS, PSS and USS snapshots during setup and before pool shutdown. Compare total PSS across runs. RSS counts shared pages repeatedly. |
+
+After a forced kill or machine failure, check for stale `relic-pool-*` directories in the chosen scratch location. Never remove a running pool's files.
 
 See [ReLiC documentation](https://relic.readthedocs.io/en/latest/quickstart.html) for details.
 
