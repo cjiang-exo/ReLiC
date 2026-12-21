@@ -45,13 +45,11 @@ def evaluate(vector):
 
 
 @contextmanager
-def worker_pool(objective, workers, recycle=0):
-    """Yield a spawn pool, or None for a single non-recycling worker."""
+def worker_pool(objective, workers):
+    """Yield a spawn pool, or None for a single worker."""
     global _objective
     if type(workers) is not int or workers < 1:
         raise ValueError("npools must be a positive integer")
-    if type(recycle) is not int or recycle < 0:
-        raise ValueError("maxtasksperchild must be a non-negative integer")
     available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
     if available and workers > available:
         warnings.warn(f"Requested {workers} workers with only {available} CPUs available")
@@ -59,7 +57,7 @@ def worker_pool(objective, workers, recycle=0):
     previous, _objective = _objective, objective
     try:
         _report_memory("before pool")
-        if workers == 1 and not recycle:
+        if workers == 1:
             yield None
             return
         ctx = mp.get_context("spawn")
@@ -75,8 +73,7 @@ def worker_pool(objective, workers, recycle=0):
                 with path.open("wb") as stream:
                     _serialize(target, stream, persistent_id)
                 _report_memory("after serialization")
-                with ctx.Pool(workers, initializer=_init_worker, initargs=(path,),
-                              maxtasksperchild=recycle or None) as pool:
+                with ctx.Pool(workers, initializer=_init_worker, initargs=(path,)) as pool:
                     try:
                         yield pool
                     finally:
@@ -159,8 +156,7 @@ def likelihood_pool(relic):
     else:
         raise RuntimeError("No valid likelihood in five parent warm-up calls")
     print(f"Likelihood pool size {settings['npools']}, parent log L = {value:.8g}", flush=True)
-    with worker_pool(relic.lnlikelihood_ns, settings["npools"],
-                     settings.get("maxtasksperchild", 0)) as pool:
+    with worker_pool(relic.lnlikelihood_ns, settings["npools"]) as pool:
         yield pool
 
 
@@ -171,8 +167,7 @@ def run(relic):
         with likelihood_pool(relic) as pool:
             return relic.run_nautilus(prior=relic.prior_transform, loglikelihood=evaluate, pool=pool)
     if settings["method"] == "emcee":
-        with worker_pool(relic.lnposterior_mcmc, settings["npools"],
-                         settings.get("maxtasksperchild", 0)) as pool:
+        with worker_pool(relic.lnposterior_mcmc, settings["npools"]) as pool:
             relic.run_de(niter=settings["niter_de"], npop=settings["nwalkers"],
                          lnpost=evaluate, pool=pool)
             return relic.run_mcmc(niter=settings["niter_mcmc"], lnpost=evaluate, pool=pool)

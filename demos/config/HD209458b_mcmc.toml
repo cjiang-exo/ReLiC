@@ -83,8 +83,7 @@ x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of co2", "log10"]
 
 [SAMPLER]
 method      = "emcee" 
-npools      = 8 
-maxtasksperchild = 0
+npools      = 8  
 niter_white = 2000  
 niter_de    = 100
 nwalkers    = 32

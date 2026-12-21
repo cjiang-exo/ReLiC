@@ -10,12 +10,9 @@ from typing import Callable, Literal, Optional
 import h5py
 import numpy as np
 from exoiris import ExoIris, TSData, TSDataGroup
-from exoiris.ldtkld import LDTkLD
-from ldtk import BoxcarFilter, TabulatedFilter
 from numpy import array, asarray, empty_like, floor, hstack, isfinite, ndarray, squeeze, unique
 from numpy.polynomial import Chebyshev
 from numpy.random import default_rng
-from pytransit import LDTkLD as PyTransitLDTkLD
 from pytransit.param import GParameter, NormalPrior as NP, UniformPrior as UP
 from scipy.stats import norm, truncnorm 
 from datetime import datetime
@@ -23,12 +20,7 @@ from datetime import datetime
 from nautilus import Sampler as NautilusSampler
 
 from .atmosphere import BaseAtmosphere
-
-# --- Optimization patch for ldtk.LDPSetCreator.init_filters ---
-from .ldtk_patch import apply_ldtk_patch
-apply_ldtk_patch()  
-# --------------------------------------------------------------
-
+from .limb_darkening import DirectLDTkLD as ResponseLDTkLD
 from .tslpf import NewTSLPF
 from .white import NewWhiteLPF
 from .plots import RelicVisualization
@@ -265,15 +257,13 @@ class Relic:
         return reduce(lambda x,y: x+y, dlist)
     
     def _init_LDModel(self): 
-        print('\nInitializing LDTk model... It may take several minutes. Be patient!', flush=True)
+        print('\nInitializing LDTk model...', flush=True)
 
         _t = self.cfg['STAR']['teff']
         _g = self.cfg['STAR']['logg']
         _m = self.cfg['STAR']['metal']
         
-        datasets = [self.tsdata] if isinstance(self.tsdata, TSData) else self.tsdata
-        ld_class = ResponseLDTkLD if any(hasattr(d, 'response_function') for d in datasets) else LDTkLD
-        return ld_class(
+        return ResponseLDTkLD(
             data    = self.tsdata, 
             teff    = (_t[0], max(_t[1], 50)),
             logg    = (_g[0], max(_g[1], 0.02)),
@@ -630,27 +620,6 @@ class Relic:
 
         print("Test complete.") 
         return prior_params, pp
-
-class ResponseLDTkLD(LDTkLD):
-    def __init__(self, data, teff, logg, metal, cache=None, dataset='vis-lowres'):
-        data = TSDataGroup([data]) if isinstance(data, TSData) else data
-        filters = []
-        self.wlslices = []
-        wavelengths = []
-        for dataset_data in data:
-            start = len(filters)
-            response = getattr(dataset_data, 'response_function', None)
-            if response is not None:
-                filters.append(TabulatedFilter(dataset_data.name, response[:, 0] * 1e3, response[:, 1]))
-            else:
-                for left, right in zip(dataset_data._wl_l_edges, dataset_data._wl_r_edges):
-                    filters.append(BoxcarFilter(f'{0.5 * (left + right):08.5f}', left * 1e3, right * 1e3))
-            self.wlslices.append(slice(start, len(filters)))
-            wavelengths.extend(dataset_data.wavelength)
-        PyTransitLDTkLD.__init__(self, filters, teff, logg, metal, cache, dataset)
-        self.wavelength = np.asarray(wavelengths)
-        self.dataset = dataset
-
 
 class RelicExoIris(ExoIris):
     def __init__(self, name: str, ldmodel, data: TSDataGroup | TSData,

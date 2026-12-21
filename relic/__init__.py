@@ -36,7 +36,6 @@ from .utils import (
     generate_covariates,
     get_maxlike_estimates,
     print_elapsed_time,
-    optimize_parallelization,
     replace_outliers,
     SpectrumDownsampler,
 )
@@ -63,7 +62,6 @@ __all__ = [
     "get_maxlike_estimates",
     "get_temperatures_g10",
     "get_temperatures_m09",
-    "optimize_parallelization",
     "print_elapsed_time",
     "replace_outliers",
 ]

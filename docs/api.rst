@@ -97,9 +97,33 @@ Visualization of light curves and retrieval results.
 
 .. automodule:: relic.plots
 
-LDTk Patch
-----------
+Stellar limb darkening
+----------------------
 
-Performance patch applied to LDTk during core import.
+ReLiC uses :class:`relic.limb_darkening.DirectLDTkLD` for both spectral bins
+and photometric response curves. It integrates each PHOENIX model over the
+passbands, then fits thin-plate radial basis functions on the original
+effective temperature, surface gravity and metallicity coordinates. The
+calculation preserves nonuniform metallicity spacing. A single set of
+weights per star applies to all passbands.
+
+LDTk fits the stellar limb to the mean of the native profiles. ReLiC
+resamples the interpolated intensities onto PyTransit's angular grid
+using a cubic spline. PyTransit performs disk integration and evaluates
+the transit. The model clips each stellar parameter to the range of
+available grid coordinates.
+
+This path is automatic for new ReLiC instances. Rebuild the model from
+its configuration to use it with existing data. Likelihoods can differ
+from fits that used a regular grid and trilinear interpolation.
+
+.. automodule:: relic.limb_darkening
+   :members: DirectLDTkLD
+
+Optional LDTk patch
+-------------------
+
+ReLiC uses a local profile creator. Importing ReLiC leaves the global
+LDTk filter initializer unchanged.
 
 .. automodule:: relic.ldtk_patch

@@ -62,7 +62,7 @@ class NewAtmosphere(BaseAtmosphere):
 
 ReLiC is configured through a TOML file. A configuration includes `[PATH]`, `[STAR]`, `[PLANET]`, `[ATMOSPHERE]`, `[EXOIRIS]`, `[PRIORS]`, and `[SAMPLER]` sections — see `demos/config/` for examples.
 
-Set `npools = 1` and `maxtasksperchild = 0` in `[SAMPLER]` for serial execution.
+Set `npools = 1` in `[SAMPLER]` for serial execution.
 
 Below is an annotated configuration for an isothermal atmosphere assuming free chemical compositions. Replace the input paths and adjust the stellar, planetary, and prior values for your observations. Keep the atmospheric priors in the order expected by the chosen model; for free chemistry, the mass-fraction priors must also follow `chemical_species` order.
 
@@ -145,7 +145,6 @@ x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of CO2", "log10"]
 [SAMPLER]
 method      = "nautilus" 
 npools      = 10    # number of processes for multiprocessing
-maxtasksperchild = 0 # 0 disables worker recycling
 niter_white = 1000  # number of DE iterations for white-light curve fitting
 n_live_points = 100  # number of live points
 n_effective = 400   # minimum effective sample size (stopping criterion)
