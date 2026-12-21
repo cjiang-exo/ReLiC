@@ -3,7 +3,14 @@
 import os
 import sys
 
-# The single-host launchers use fork. Optional MPI auto-detection in scientific
+import jax
+
+# pRT selects solver dtypes once at import. Mixing precisions later breaks JAX.
+if "petitRADTRANS.jax_dtype" in sys.modules and not jax.config.jax_enable_x64:
+    raise RuntimeError("Restart with JAX_ENABLE_X64=1 or import relic before petitRADTRANS.")
+jax.config.update("jax_enable_x64", True)
+
+# Optional MPI auto-detection in scientific
 # dependencies starts a progress thread even without mpiexec. Select their
 # serial import paths only for these launchers, then restore import resolution.
 _serial = os.environ.get("RELIC_SINGLE_HOST") == "1" and "mpi4py" not in sys.modules

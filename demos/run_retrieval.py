@@ -19,15 +19,15 @@ if __name__ == "__main__":
     from relic import Relic
     from relic.parallel import fit_white, run
 
-    relic = Relic(config)
+    relic = Relic(config) # initialize the model with the input configuration
 
-    state_vectors = [None] * len(relic.raw_data) 
+    state_vectors = [None] * len(relic.raw_data) # supply state vectors for each dataset if required
     relic.update_covariates(state_vectors)
 
-    fit_white(relic)
+    fit_white(relic) # fit the white light curve
 
-    relic.run_test(3)
+    relic.run_test(3) # testing the likelihood function using 3 random samples
 
-    sampler, results = run(relic)
+    sampler, results = run(relic) # run the retrieval
 
     print("Done!")

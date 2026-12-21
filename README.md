@@ -4,72 +4,52 @@
 
 A Python package for low-to-medium-resolution atmospheric retrieval of transiting exoplanets using spectral light curves. 
 
-ReLiC integrates four components into a unified Bayesian inference framework:
-1. **Atmospheric model** — computes a transmission or emission spectrum given planetary atmospheric paramters. 
-2. **Stellar model** — computes limb-darkening profiles (for transits using [LDTk](https://github.com/hpparvi/ldtk)) or stellar fluxes (for eclipses) given stellar parameters.
-3. **Transit/eclipse model** — computes spectral light curves from transmission/emission spectra given orbital parameters using [PyTransit](https://github.com/hpparvi/PyTransit) and [ExoIris](https://github.com/hpparvi/ExoIris).
+`ReLiC` integrates four components into a unified Bayesian inference framework:
+1. **Atmospheric model** — computes a transmission spectrum given planetary atmospheric parameters. 
+2. **Stellar model** — computes limb-darkening profiles using [LDTk](https://github.com/hpparvi/ldtk) given stellar parameters.
+3. **Transit/eclipse model** — computes spectral light curves from transmission spectra given orbital parameters using [PyTransit](https://github.com/hpparvi/PyTransit) and [ExoIris](https://github.com/hpparvi/ExoIris).
 4. **Noise model** — handles systematic noise (covariate baselines, Gaussian Processes, and/or jitters) per dataset.
 
 The likelihood function is built upon jointly fitting all spectral lightcurve of all datasets.
 
-Advantages of ReLiC compared with traditional retrievals using transmission/emission spectra:
+Advantages of `ReLiC` compared with traditional retrievals using transmission spectra:
 
 1. **Scalable** — Transit/eclipse depths are no longer free parameters in lightcurve fitting. As the number of observations increases, the dimension of the parameter space grows very slowly.
 2. **Physics-driven** — The chromatic transit depths of the spectral light curves are directly derived from the atmospheric model. The limb-darkening effect of transit shapes is directly modeled by stellar templates instead of parameterized approximation. 
 3. **Pixel-resolution oriented** — Since the parameter space is robust against the data volume, pixel-resolution retrieval has no downside other than a slight increase in computational cost. 
-3. **Compatible with high-resolution retrievals** — Spectral light curves are essentially time-series spectra. Therefore, for pixel-resolution retrieval, the likelihood definition is equivalent to that in high-resolution retrievals. Combining low- and high-resolution retrievals simply involves adding their likelihood functions without assigning extra weights.
-
-**Currently, ReLiC is still under development.** Transmission spectroscopy is ready to go. Other missing functionality (emission spectroscopy and uniform output formats) will be released in the next major update.
+4. **Compatible with high-resolution retrievals** — Spectral light curves are essentially time-series spectra. Therefore, combining low- and high-resolution retrievals simply involves adding their log-likelihood functions without assigning extra weights.
 
 ---
 
 ## Installation
 
-It's recommended to create a new conda environment with Python=3.12.
+`git` and a C++ compiler are required before installation. It's recommended to create a new conda environment with Python=3.12.
 ```bash
 conda create --name relic python=3.12
 conda activate relic
 conda install -c conda-forge openmpi
-```
-First, you would need to install petitRADTRANS (V3). See [petitRADTRANS installation](https://petitradtrans.readthedocs.io/en/latest/content/installation.html) for details.
 
-Then, install ReLiC and other dependencies in the development mode:
-
-```bash
-git clone https://github.com/cjiang-exo/ReLiC.git
+git clone -b test https://github.com/cjiang-exo/ReLiC.git
 cd ReLiC 
 pip install -e .
 ```
+**Note:**
+This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev for faster transmission spectrum modeling. Please configure the `petitRADTRANS` input data directory and opacity files as described in their [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html).
 
 ---
 
 ## Usage and examples
 
-Basic usage:
 ```python
-''' Please prepare the configuration file (input_config.toml) before running the script. '''
-
 from relic import Relic
-from multiprocessing import Pool
+from relic.parallel import fit_white, run
 
-relic = Relic('input_config.toml')
-
-def loglikelihood(pv):
-    return relic.lnlikelihood_ns(pv)
-def prior_transform(uv):
-    return relic.prior_transform(uv)
-
-with Pool(8) as pool:
-    sampler, results = relic.run_nautilus(
-        prior         = prior_transform,
-        loglikelihood = loglikelihood,
-        pool          = pool,
-    )
+model = Relic("input_config.toml") # initialize the model with the input configuration 
+fit_white(model) # fit the white light curve
+sampler, results = run(model) # run the retrieval
 ```
 
-An example retrieval script can be found: [`example_scripts/pipeline_ns.py`](example_scripts/pipeline_ns.py)
-
-See [ReLiC documentation](https://relic.readthedocs.io/en/latest/quickstart.html) for details.
+See [ReLiC documentation](https://relic.readthedocs.io/en/latest/quickstart.html) and the [example](demos/run_retrieval.py) for details. 
 
 ---
 

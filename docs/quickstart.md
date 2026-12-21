@@ -15,11 +15,11 @@ Each observation's spectral light curves should be stored in an HDF5 file contai
 - `flux_err` — 2D error array (n_wavelength × n_time)
 - `wavelength_bins` (optional) — 2D array (n_wavelength × 2) of left and right bin edges. If omitted, bin edges are estimated from `numpy.diff(wavelength)`.
 
-`ReLiC` also supports retrievals that use photometric light curves together with spectral light curves. To enable this, the HDF5 files of photometric light curves should contain 1D `bjd_tdb`, `flux`, `flux_err` arrays, as well as a reference `wavelength` array of length one (e.g. [0.5,]) in microns. TESS light curves from different sectors can be concatenated into a single array after flux normalization. Set the corresponding `rebin_resolutions` to `-1` in the configuration file. Provide the instrumental response function in the corresponding `spec_resolving_power_files` entry as a two-column ASCII file containing wavelength [microns] and throughput. The atmospheric wavelength grid must cover the full response function. To accelerate atmospheric modeling, consider trimming the response function to remove regions with negligible throughput.
+`ReLiC` also supports retrievals that use photometric light curves together with spectral light curves. The HDF5 files of photometric light curves should contain 1D `bjd_tdb`, `flux`, and `flux_err` arrays, as well as a reference `wavelength` array of length one (e.g. `[0.5]`) in microns. TESS light curves from different sectors can be concatenated into a single array after flux normalization. Set the corresponding `rebin_resolutions` to `-1` and `wl_range_micron` to `[]`. Provide the instrumental response function in the corresponding `spec_resolving_power_files` entry as a two-column ASCII file containing wavelength [microns] and throughput. 
 
 ## 2. Prepare your atmospheric model (optional)
 
-`relic.atmosphere` provides several built-in atmospheric models based on [`petitRADTRANS`](https://petitradtrans.readthedocs.io/en/latest/). The atmospheric models must inherit from `BaseAtmosphere` and implement `__call__(pv) -> ndarray` returning 1D transit depth array.
+`relic.atmosphere` provides several built-in atmospheric models based on [`petitRADTRANS 4`](https://petitradtrans.readthedocs.io/en/jax_dev/). The atmospheric models must inherit from `BaseAtmosphere` and implement `__call__(pv) -> ndarray` returning 1D transit depth array.
 
 | Model Class | Temperature-pressure profile | Chemistry | 
 |---|---|---| 
@@ -36,37 +36,35 @@ Each observation's spectral light curves should be stored in an HDF5 file contai
 To implement a custom model, subclass BaseAtmosphere:
 
 ```python
+import numpy as np
 from relic.atmosphere import BaseAtmosphere 
 
 class NewAtmosphere(BaseAtmosphere):
     def __init__(self, config):
         super().__init__(config) 
 
-        # Model initialization.
-        # You must set the model wavelength array here.
+        # Replace this grid with the wavelength grid of your model, in microns.
+        self.wavelengths = np.linspace(2.0, 5.0, 1000)
 
-        self.wavelengths = 1e4 * self.radtrans.get_wavelengths() # in micron
-        ...
-
-    def __call__(self, pv: ndarray) -> ndarray:
+    def __call__(self, pv: np.ndarray) -> np.ndarray:
         # pv is a 1D array of ALL free parameters including orbital, stellar, atmospheric, and noise parameters.  
         # You may extract atmospheric parameters from pv by:
         atmosphere_params = pv[self._sl_atm] 
-        # self._sl_atm is a slice object automatically initialized by Relic 
+        # self._sl_atm is a slice object automatically initialized according to `[PRIORS.ATMOSPHERE]` in the input configuration file.
 
-        # Compute a transmission spectrum using the atmospheric parameters
-        ...
-
-        return transmission_spectrum  # must correspond to self.wavelengths
+        # Compute transit depths corresponding to self.wavelengths.
+        raise NotImplementedError("Implement the transmission spectrum")
 ```
 
-Then set `model_class = "NewAtmosphere"` in your configuration file.
+    Define or import `NewAtmosphere` at the top level of the main script, then set `model_class = "NewAtmosphere"` in your configuration file. ReLiC looks for the class in `relic.atmosphere` and then in `__main__`. Atmospheric parameters follow the order of `[PRIORS.ATMOSPHERE]` in the TOML file.
 
 ## 3. Prepare your configuration file
 
-ReLiC is configured through a TOML file. A minimal configuration includes `[PATH]`, `[STAR]`, `[PLANET]`, `[ATMOSPHERE]`, `[EXOIRIS]`, `[PRIORS]`, and `[SAMPLER]` sections — see `config/` for examples.
+ReLiC is configured through a TOML file. A configuration includes `[PATH]`, `[STAR]`, `[PLANET]`, `[ATMOSPHERE]`, `[EXOIRIS]`, `[PRIORS]`, and `[SAMPLER]` sections — see `demos/config/` for examples.
 
-Below is a fully annotated minimal configuration:
+Set `npools = 1` and `maxtasksperchild = 0` in `[SAMPLER]` for serial execution.
+
+Below is an annotated configuration for an isothermal atmosphere assuming free chemical compositions. Replace the input paths and adjust the stellar, planetary, and prior values for your observations. Keep the atmospheric priors in the order expected by the chosen model; for free chemistry, the mass-fraction priors must also follow `chemical_species` order.
 
 ```toml
 [PATH]
@@ -94,15 +92,14 @@ circular_orbit          = true # if true, eccentricity is fixed to zero; if fals
 [ATMOSPHERE] # Keys depend on the chosen atmospheric model
 pressure_layers          = 101
 pressure_bounds_log10bar = [-8, 2]
-wavelength_bounds_micron = [2.0, 5.5] # Make sure this range is slightly broader than the wavelength coverage of your data (especially for photometric light curves, broaden the range to fully encompass the response function)
+wavelength_bounds_micron = "auto" # derive padded wavelength windows from the data, or set [min, max] in microns
 chemical_species = [ 
-  "H2O", "CO", "CO2", "CH4", 
+    "H2O", "CO2",
 ]
 rayleigh_species  = ["H2", "He"]
-continuum_species = ["H2--H2", "H2--He", "H-"]
-opacity_mode      = "lbl"
-line_by_line_opacity_sampling = 1
-model_class       = "GuillotFastChem"
+continuum_species = ["H2--H2", "H2--He"]
+opacity_mode      = "c-k" # or "lbl"
+model_class       = "IsothermalFreeChem"
 
 [EXOIRIS]
 instruments = [ "JWST/NIRCam_F322W2", "JWST/NIRCam_F444W"] # instrument name for each dataset 
@@ -141,15 +138,14 @@ ref_p       = ["UP", -8, 2, -inf, inf, "reference pressure", "log10bar"]
 cloud_p     = ["UP", -8, 2, -inf, inf, "cloud-top pressure", "log10bar"] 
 cloud_f     = ["UP", 0.0, 1.0, 0, 1.0, "cloud fraction", ""]
 haze_f      = ["UP", -3, 6, -inf, inf, "haze factor", "log10"]
-lgkir       = ["UP", -5, 0, -inf, inf, "infrared opacity", "cm^2/g"]
-lggamma     = ["UP", -2, 2, -inf, inf, "log10 of the ratio of visible to infrared opacity.", ""] 
-beta        = ["UP", 0.03, 0.3, -inf, inf, "f * (1 - A_bond)", ""]
-m2h         = ["UP", -3, 3, -inf, inf, "atmospheric metallicity", ""]
-c2o         = ["UP", 0.1, 2.0, -inf, inf, "C/O ratio", ""]
+temp0       = ["UP", 300, 3000, -inf, inf, "temperature", "K"]
+x_h2o       = ["UP", -12, -1, -inf, inf, "mass fraction of H2O", "log10"]
+x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of CO2", "log10"]
 
 [SAMPLER]
 method      = "nautilus" 
 npools      = 10    # number of processes for multiprocessing
+maxtasksperchild = 0 # 0 disables worker recycling
 niter_white = 1000  # number of DE iterations for white-light curve fitting
 n_live_points = 100  # number of live points
 n_effective = 400   # minimum effective sample size (stopping criterion)
@@ -158,22 +154,32 @@ resume          = false  # resume from the latest checkpoint
  
 ## 4. Usage
 
-Multiprocessing is strongly recommended, even for demos. Before starting, limit the thread-level parallelism:
+Set `JAX_ENABLE_X64=1` before importing ReLiC, limit thread-level parallelism, and protect the entry point when using spawned workers:
 
 ```python
 import os
+os.environ["JAX_ENABLE_X64"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 os.environ["NUMBA_NUM_THREADS"] = "1"
-os.environ['NUMBA_THREADING_LAYER'] = 'workqueue'
+os.environ["NUMBA_THREADING_LAYER"] = "workqueue"
+os.environ["RELIC_SINGLE_HOST"] = "1"
 
-from multiprocessing import Pool
-import numpy as np
 from relic import Relic
+from relic.parallel import fit_white, run
+
+if __name__ == "__main__":
+    relic = Relic("your-configurations.toml")
+    relic.update_covariates([None] * len(relic.raw_data))
+    fit_white(relic)  # optional
+    random_params, log_probabilities = relic.run_test(3) # optional
+    sampler, results = run(relic)
 ```
+
+Run the bundled example from the `demos/` directory with `python run_retrieval.py -c config/HD209458b_ns.toml`. Use `config/HD209458b_mcmc.toml` to run the emcee example. 
 
 ### 4.1 Initialization
 
@@ -184,7 +190,6 @@ config_file = "your-configurations.toml"
 relic = Relic(config_file)
 ```
 
-The parsed configuration is accessible as `relic.cfg`. Initialization also creates 2D spectral flux images (`fluxes.png`) and limb-darkening images (`ldprofiles.png`) in `output_dir`.
 
 ### 4.2 Fitting white light curves
 
@@ -193,6 +198,8 @@ Fitting the white light curve is not a required step. However, we recommend doin
 Call `update_covariates` to build Chebyshev baseline covariates up to the degree specified by `n_baselines` and optionally add state vectors. The baseline uses HST orbital phase for datasets named HST, STIS, or WFC3, and time for other datasets. For example:
 
 ```python
+import numpy as np
+
 state_vectors_dataset1 = np.column_stack([
     trace_xposition, 
     trace_yposition,
@@ -219,52 +226,33 @@ relic.update_covariates(state_vectors_alldata)
 
 To fit the white light curves, run
 ```python
-def lnpost_white(pv):
-    return relic.exoiris._wa.lnposterior(pv)
-
-with Pool(relic.cfg["SAMPLER"]["npools"]) as pool:
-    relic.fit_white(pool=pool, lnpost=lnpost_white)
+fit_white(relic)
 ```
-The log-posterior function must be defined at the module level for pickling.
 
-After fitting, `fit_white()` updates the transit ephemeris and mask and saves
+After fitting, `fit_white(relic)` updates the transit ephemeris and mask and saves
 `white_fit.png` in `output_dir`.
 
 Note: this white-light fit is a thin wrapper around `exoiris.wlpf.WhiteLPF` with minor modifications — no atmospheric or stellar model is involved.
 
 ### 4.3 Test likelihood evaluation
 
-Before launching a full retrieval, evaluate the likelihood on a few random prior samples to catch errors in configuration early:
+Before launching a full retrieval, evaluate a few random prior samples to catch errors in configuration early:
 
 ```python
-random_params, log_likelihoods = relic.run_test(3)
+random_params, log_probabilities = relic.run_test(3)
 ```
 
 ### 4.4 Run the sampler
 
-Below is an example of running `nautilus` nested sampling with multiprocessing. The likelihood and prior-transform functions must be defined at the module level:
+The same function runs either sampler selected by `[SAMPLER].method` (`nautilus` or `emcee`):
 
 ```python
-def loglikelihood(pv):
-    return relic.lnlikelihood_ns(pv)
-def prior_transform(uv):
-    return relic.prior_transform(uv)
-
-with Pool(relic.cfg["SAMPLER"]["npools"], maxtasksperchild=100) as pool:
-    sampler, results = relic.run_nautilus(
-        prior           = prior_transform,
-        loglikelihood   = loglikelihood,
-        pool            = pool,
-    )
+sampler, results = run(relic)
 ```
 
-The output `results` is a dictionary containing posterior samples, log weights, and other summary statistics. The method saves the dictionary as `ns_results.pkl`, then generates `corners.pdf`, `residuals.png`, and `transmission_spectra.png` in `output_dir`.
+For `nautilus`, configure `n_live_points`, `n_effective`, and `resume`. The results dictionary contains posterior samples, log weights, log likelihoods, and evidence estimates. It is saved as `ns_results.pkl`. A checkpoint is available for resuming an interrupted run and is removed after successful sampling.
 
-For an emcee retrieval, run `python pipeline_mcmc.py` from `demos/`. The output is saved as `mcmc_results.pkl`. Its `posterior_samples`, `param_names`, `log_likelihoods`, `maxlike_params`, and `bestfit_model` follow the nested-sampling format. `log_weights` are equal normalized weights; unlike nested sampling, MCMC does not estimate the evidence. The file also contains `log_posteriors`, `chain` (iteration, walker, parameter), and `log_posterior_chain` (iteration, walker).
-
-For reference, the demo program runs for about 10 minutes on a Linux laptop (CPU 1.90 GHz) and uses 1–2 GB of memory.
-
-> **Note:** We have observed a small, random memory leak in the likelihood function. For retrievals that involve millions of likelihood evaluations, set `maxtasksperchild` so worker processes are periodically recycled. `maxtasksperchild=100` is a safe default for most cases.
+For `emcee`, configure `niter_de`, `nwalkers`, and `niter_mcmc`. ReLiC first runs differential evolution to initialize the walkers, then saves `mcmc_results.pkl`.  
 
 ### 4.5 Visualize results
 

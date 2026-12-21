@@ -7,7 +7,7 @@ from numpy import (any, array, asarray, concatenate, exp, float64, hstack,
                    int64, interp, log, log2, ndarray, round, searchsorted,
                    sqrt, sum as np_sum, zeros, zeros_like, loadtxt)
 from numpy.polynomial import Chebyshev
-from petitRADTRANS.physics import rebin_spectrum_bin 
+from petitRADTRANS.radtrans_core.spectrum_utils import rebin_spectrum_bin
 
 from itertools import product
 from pathlib import Path

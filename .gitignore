@@ -22,8 +22,7 @@ output*/
 plots/
 tests/
 /tests/* 
-results/
-data/
+results/ 
 ignore/  
 validation/
 
@@ -32,5 +31,4 @@ validation/
 Thumbs.db
 
 # Jupyter
-.ipynb_checkpoints/
-tests/test_phoenix_spectra.py
+.ipynb_checkpoints/ 

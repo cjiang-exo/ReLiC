@@ -531,7 +531,7 @@ class Relic:
             'log_likelihoods': log_likelihoods,
             'log_posteriors': log_posteriors,
         }
-        with open(outname, 'wb') as result_file:
+        with open(outname, 'xb') as result_file:
             pickle.dump(results, result_file)
         print(f"Sampling results saved to {outname}")
 
