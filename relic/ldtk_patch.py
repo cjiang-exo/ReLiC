@@ -19,6 +19,7 @@ from typing import List
 
 import astropy.io.fits as pf
 import numpy as np
+from ldtk.rbf import RBFProfileInterpolator
 from numpy import array, zeros
 from scipy.interpolate import LinearNDInterpolator as NDI
 
@@ -32,7 +33,7 @@ def _compute_flux(data: np.ndarray, weighted_responses: np.ndarray) -> np.ndarra
     return flux.T  # (nfilters, nmu)
 
 
-def _parallel_init_filters(self, filters: List):
+def _integrate_filters(self, filters: List):
     """Vectorised replacement for LDPSetCreator.init_filters.
 
     Parameters
@@ -71,9 +72,12 @@ def _parallel_init_filters(self, filters: List):
         flux = _compute_flux(data, weighted_responses)
         self.fluxes[:, did, :] = flux / flux[:, -1][:, None]
 
-    # --- Rebuild interpolators (original code) --------------------------------
+
+def _parallel_init_filters(self, filters: List):
+    _integrate_filters(self, filters)
     points = array([[f.teff, f.logg, f.z] for f in self.client.files])
-    self.itps = [NDI(points, self.fluxes[i, :, :]) for i in range(self.nfilters)]
+    interpolator = RBFProfileInterpolator if self.interpolation == "rbf" else NDI
+    self.itps = [interpolator(points, flux) for flux in self.fluxes]
 
 def apply_ldtk_patch():
     """Replace ``LDPSetCreator.init_filters`` with the vectorised version."""

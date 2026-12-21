@@ -1,6 +1,7 @@
 import argparse
 import os
 
+os.environ["JAX_ENABLE_X64"] = "1"
 for key in ("OMP", "OPENBLAS", "MKL", "NUMEXPR", "NUMBA"):
     os.environ[key + "_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"

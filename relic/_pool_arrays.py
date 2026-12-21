@@ -14,10 +14,15 @@ def _static_inputs(objective):
     """Only share known immutable inputs. Solver workspaces stay private."""
     from .atmosphere import BaseAtmosphere
     from .chunks import ChunkedRadtrans, Radtrans
+    from .limb_darkening import DirectLDTkLD
     from .tslpf import NewTSLPF
 
     model = getattr(objective, "__self__", objective)
     if isinstance(model, NewTSLPF):
+        ld = getattr(model, "ldmodel", None)
+        if isinstance(ld, DirectLDTkLD):
+            yield ld.profiles, None
+            yield ld.sc.fluxes, None
         for data in model.data:
             for name in ("fluxes", "errors", "mask", "covs"):
                 yield getattr(data, name, None), None

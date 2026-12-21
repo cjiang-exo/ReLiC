@@ -5,11 +5,12 @@ from celerite2.terms import Matern32Term, Term
 from exoiris import TSDataGroup
 from exoiris.lmlikelihood import marginalized_loglike_mbl2d
 from exoiris.tslpf import TSLPF, lnlike_normal, nlstsq
+from meepmeep.backends.numba.utils import i_from_baew
 from numpy import (
     arange, arctan2, dstack, empty, inf, isfinite, nan, ndarray, newaxis, tile,
 )
 from numpy.linalg import LinAlgError
-from pytransit.orbits import as_from_rhop, i_from_ba
+from pytransit.orbits import as_from_rhop
 from pytransit.param import GParameter, NormalPrior as NP, ParameterSet, UniformPrior as UP
 
 from .atmosphere import BaseAtmosphere
@@ -205,13 +206,17 @@ class NewTSLPF(TSLPF):
         else:
             p, b, secw, sesw = pv[self._sl_orbit]
             ecc = secw ** 2 + sesw ** 2
+            if ecc >= 1:
+                raise ValueError("Transit models require eccentricity below one.")
             w = arctan2(sesw, secw)
 
         aor = as_from_rhop(pv[0], p)
-        inc = i_from_ba(b, aor) 
+        inc = i_from_baew(b, aor, ecc, w)
         t0s = pv[self._sl_tcs]
 
         ldp, istar = self.ldmodel(self.tms[0].mu, pv[self._sl_ld])
+        if not (isfinite(istar) & (istar > 0)).all():
+            raise ValueError("Stellar disk integrals must be finite and positive.")
         ldpi = dstack([ldp, istar])
 
         fluxes = [ 

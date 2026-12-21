@@ -19,8 +19,10 @@ classifiers = [
 requires-python = ">=3.12"
 
 dependencies = [ 
-    "exoiris==1.1.1",
-    "pytransit==2.8.1",
+    "exoiris==1.3.0",
+    "pytransit==2.13.1",
+    "ldtk==1.9.4",
+    "meepmeep==1.2.1",
     "numba",
     "numpy",
     "matplotlib",
