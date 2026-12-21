@@ -34,19 +34,17 @@ cd ReLiC
 pip install -e .
 ```
 **Note:**
-This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev for faster transmission spectrum modeling. Please configure the `petitRADTRANS` input data directory and opacity files as described in their [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html). Set `JAX_ENABLE_X64=1` before starting Python. 
+This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev for faster transmission spectrum modeling. Please configure the `petitRADTRANS` input data directory and opacity files as described in their [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html).
 
 ---
 
 ## Usage and examples
 
-Use the pool managed by ReLiC so each spawned worker loads the model once.
 ```python
 from relic import Relic
 from relic.parallel import fit_white, run
 
-model = Relic("input_config.toml") # initialize the model with the input configuration
-model.update_covariates([None] * len(model.raw_data)) # supply your own covariates if required
+model = Relic("input_config.toml") # initialize the model with the input configuration 
 fit_white(model) # fit the white light curve
 sampler, results = run(model) # run the retrieval
 ```
