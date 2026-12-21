@@ -4,7 +4,7 @@ import numpy as np
 from astropy.io import fits
 from astropy.stats import sigma_clip
 from numpy import (any, array, asarray, concatenate, exp, float64, hstack,
-                   int64, interp, log, log2, ndarray, round, searchsorted,
+                   int64, interp, log, ndarray, searchsorted,
                    sqrt, sum as np_sum, zeros, zeros_like, loadtxt)
 from numpy.polynomial import Chebyshev
 from petitRADTRANS.radtrans_core.spectrum_utils import rebin_spectrum_bin
@@ -321,37 +321,6 @@ def get_maxlike_estimates(relic):
         raise RuntimeError("MCMC sampling not performed.") from e
     maxlike_params = postsamples[lnp.flatten().argmax()] 
     return maxlike_params
-
-def optimize_parallelization(nlivepoints:int, npools:int, allow_memoryleak: float = 1.0):
-    """    
-    Optimize nested-sampling parallelization settings for multiprocessing.
- 
-    Args:
-        nlivepoints (int):
-            Initial number of nested-sampling live points.
-        npools (int):
-            Number of worker pools/processes available.
-        allow_memoryleak (float, optional):
-            Allowed memory growth budget in GiB used to scale `maxtasksperchild`.
-            Defaults to 1.0.
-    Returns:
-        tuple:
-            - suggested_nlivepoints (int): Adjusted number of live points for better parallel efficiency.
-            - maxtasks (int): Suggested `maxtasksperchild` to mitigate memory leaks during sampling.
-    """
-
-    _d = log2(nlivepoints/npools) 
-    suggested_nlivepoints = max(int(2**round(_d) * npools), npools)
-    
-    _chunksize, _extra = divmod(suggested_nlivepoints, (npools * 4))
-    if _extra:
-        _chunksize += 1 
-    maxtasks = max(4, int(40000 * allow_memoryleak // nlivepoints) // 4 * 4)
-
-    print(f"Suggested n_live_points: {suggested_nlivepoints} (rounded from {nlivepoints})")
-    print(f"Suggested maxtasksperchild: {maxtasks}")
-    return suggested_nlivepoints, maxtasks
-
 
 _PHOENIX_AXES = (
     np.concatenate((np.arange(2300, 7001, 100), np.arange(7200, 12001, 200))),
