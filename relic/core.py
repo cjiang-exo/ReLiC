@@ -259,17 +259,19 @@ class Relic:
     def _init_LDModel(self): 
         print('\nInitializing LDTk model...', flush=True)
 
-        _t = self.cfg['STAR']['teff']
-        _g = self.cfg['STAR']['logg']
-        _m = self.cfg['STAR']['metal']
-        
-        return ResponseLDTkLD(
+        ldmodel = ResponseLDTkLD(
             data    = self.tsdata, 
-            teff    = (_t[0], max(_t[1], 50)),
-            logg    = (_g[0], max(_g[1], 0.02)),
-            metal   = (_m[0], max(_m[1], 0.02)),
+            teff    = tuple(self.cfg['STAR']['teff']),
+            logg    = tuple(self.cfg['STAR']['logg']),
+            metal   = tuple(self.cfg['STAR']['metal']),
             dataset = 'visir'
         )
+
+        print('Selected LDTk model grid:', flush=True)
+        for index, name in enumerate(('teff (K)', 'logg', 'metal')):
+            nodes = np.unique(ldmodel.sc.points[:, index])
+            print(f'  {name}: [{nodes[0]}, {nodes[-1]}], {len(nodes)} grid points', flush=True)
+        return ldmodel
     
     def _init_ExoIris(self):
         print("\nInitializing ExoIris model...", flush=True)
