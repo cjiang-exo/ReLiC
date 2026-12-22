@@ -6,22 +6,22 @@ lightcurve_files = [
 spec_resolving_power_files = [  
   "data/resolving_power/NIRCam.dat",
   "data/resolving_power/NIRCam.dat",
-] # contains two columns: wavelength (micron) and resolving power 
+] 
 output_dir = "results/demo_mcmc/"
 
 [STAR] 
-name        = "HD209458" 
-teff        = [6091, 50]
-logg        = [4.45, 0.02]
-metal       = [0.01, 0.05]
-radius_rsun = [1.19, 0.02] 
+name        = "SIM209458"
+teff        = [6100, 75]
+logg        = [4.5, 0.1]
+metal       = [0.0, 0.1]
+radius_rsun = [1.19, 0.02]
 
 [PLANET] 
-name                    = "HD209458b"
-transit_epoch_bjd       = [2455216.405640, 0.000094]
-transit_period_d        = [3.52474859, 0.00000038]
+name                    = "SIM209458b"
+transit_epoch_bjd       = [2459890.2,  0.0001]
+transit_period_d        = [3.5, 0.0001]
 transit_duration_d      = [0.127, 0.0]
-radius_rjup             = [1.39, 0.02]  
+radius_rjup             = [1.39, 0.02]
 mass_mjup               = [0.73, 0.04]
 equilibrium_temperature = [1459, 12]
 circular_orbit          = true
@@ -58,32 +58,32 @@ star_radius_rsun   = 1.19
 atm_tint           = 100
 
 [PRIORS.TRANSIT]
-rho         = ["NP", 1.04, 0.07, 0.7, 1.4, "stellar density", "cgs"]
-p           = ["NP", 3.52474859, 0.00000038, 0, inf, "transit period", "days"]
-b           = ["NP", 0.5056, 0.0133, 0, 1, "impact parameter", "R_s"]
+rho         = ["NP", 1.0, 0.07, 0.7, 1.4, "stellar density", "cgs"]
+p           = ["NP", 3.5, 0.0001, 0, inf, "transit period", "days"]
+b           = ["NP", 0.5, 0.1, 0, 1, "impact parameter", "R_s"]
 tc_00       = ["UP", 2459890.15, 2459890.25, -inf, inf, "transit epoch", "BJD_TDB"]
 
 [PRIORS.STAR]
-teff        = ["NP", 6091, 50, 5000, 7000, "stellar effective temperature", "K"]
-logg        = ["NP", 4.45, 0.02, 4, 5, "stellar gravity", "log10 cgs"]
-metal       = ["NP", 0.01, 0.05, -1, 1, "stellar metallicity", ""]
+teff        = ["NP", 6100, 75, 5000, 7000, "stellar effective temperature", "K"]
+logg        = ["NP", 4.5, 0.1, 4, 5, "stellar gravity", "log10 cgs"]
+metal       = ["NP", 0.0, 0.1, -1, 1, "stellar metallicity", ""]
 
 [PRIORS.NOISE]
 sigma_m_00  = ["UP", 0.3, 3, -inf, inf, "noise factor 00", ""]
 
 [PRIORS.ATMOSPHERE]
-mp          = ["NP", 0.73, 0.04, 0.53, 0.93, "planet mass", "M_j"]
-ref_p       = ["UP", -8, 2, -inf, inf, "reference pressure", "log10bar"] 
-cloud_p     = ["UP", -8, 2, -inf, inf, "cloud-top pressure", "log10bar"] 
-cloud_f     = ["UP", 0.0, 1.0, -inf, inf, "cloud fraction", ""]
-haze_f      = ["UP", -3, 3, -inf, inf, "haze factor", "log10"]
-temp0       = ["UP", 300, 3000, -inf, inf, "temperature", "K"]
+mp          = ["NP", 0.75, 0.05, 0.5, 1, "planet mass", "M_j"]
+ref_p       = ["UP", -8, 2, -inf, inf, "reference pressure", "log10bar"]
+cloud_p     = ["UP", -8, 2, -inf, inf, "cloud-top pressure", "log10bar"]
+cloud_f     = ["UP", 0.0, 1.0, -inf, inf, "cloud fraction", ""] 
+haze_f      = ["UP", -3, 3, -inf, inf, "haze factor", "log10"] 
+temp0       = ["UP", 300, 3000, -inf, inf, "temperature", "K"] 
 x_h2o       = ["UP", -12, -1, -inf, inf, "mass fraction of h2o", "log10"]
 x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of co2", "log10"]
 
 [SAMPLER]
 method      = "emcee" 
-npools      = 8  
+npools      = 4  
 niter_white = 2000  
 niter_de    = 100
 nwalkers    = 32

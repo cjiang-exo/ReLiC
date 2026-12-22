@@ -1,4 +1,5 @@
 from typing import Literal
+import numpy as np
 
 from celerite2 import GaussianProcess as GP
 from celerite2.terms import Matern32Term, Term
@@ -14,20 +15,27 @@ from pytransit.orbits import as_from_rhop
 from pytransit.param import GParameter, NormalPrior as NP, ParameterSet, UniformPrior as UP
 
 from .atmosphere import BaseAtmosphere
+from .luas_gp import LuasGP2D
 from .utils import PhotometricDownsampler, SpectrumDownsampler
  
 NM_WHITE_MARGINALIZED = 0
 NM_GP_FIXED = 1
 NM_GP_FREE = 2
 NM_WHITE_PROFILED = 3
-NOISE_MODELS = dict(white=NM_WHITE_PROFILED, white_profiled=NM_WHITE_PROFILED, white_marginalized=NM_WHITE_MARGINALIZED, fixed_gp=NM_GP_FIXED, free_gp=NM_GP_FREE)
+NM_GP2D_FIXED = 4
+NM_GP2D_FREE = 5
+GP2D_MODELS = ("fixed_gp_2d", "free_gp_2d")
+NOISE_MODELS = dict(white=NM_WHITE_PROFILED, white_profiled=NM_WHITE_PROFILED, white_marginalized=NM_WHITE_MARGINALIZED, fixed_gp=NM_GP_FIXED, free_gp=NM_GP_FREE,
+                    fixed_gp_2d=NM_GP2D_FIXED, free_gp_2d=NM_GP2D_FREE)
 
 class NewTSLPF(TSLPF):
 
     def __init__(self, runner, name: str, ldmodel, data: TSDataGroup, 
         atmos_model: BaseAtmosphere, spec_resolving_power_files: list[str] = None, tmpars = None, circular_orbit: bool = True, 
         noise_model: Literal["white_profiled", "white_marginalized", 
-        "fixed_gp", "free_gp"] = 'white_profiled'):
+        "fixed_gp", "free_gp", "fixed_gp_2d", "free_gp_2d"] = 'white_profiled', gp2d=None):
+
+        self.gp2d_config = gp2d or {}
 
         self.circular_orbit = circular_orbit
         super().__init__(runner, name, ldmodel, data, 
@@ -57,24 +65,61 @@ class NewTSLPF(TSLPF):
         return bin_widths
 
     def set_noise_model(self, noise_model: str) -> None:
-        """Sets the noise model for the analysis.
-
-        Parameters
-        ----------
-        noise_model : str
-            The noise model to be used. Must be one of the following: white_profiled, white_marginalized, fixed_gp, free_gp.
-
-        Raises
-        ------
-        ValueError
-            If noise_model is not one of the specified options.
-        """
-        if noise_model not in NOISE_MODELS.keys():
-            raise ValueError('noise_model must be one of: white_profiled, white_marginalized, fixed_gp, free_gp')
+        if noise_model not in NOISE_MODELS:
+            raise ValueError(f"noise_model must be one of {tuple(NOISE_MODELS)}")
         self.noise_model = noise_model
         self._nm = NOISE_MODELS[noise_model]
         if self._nm in (NM_GP_FIXED, NM_GP_FREE):
-            self._init_gp() 
+            self._init_gp()
+        elif self.is_gp2d:
+            unknown = set(self.gp2d_config) - {"solver", "fixed"}
+            if unknown:
+                raise ValueError(f"Unknown GP2D options: {sorted(unknown)}")
+            if self._nm == NM_GP2D_FREE and "fixed" in self.gp2d_config:
+                raise ValueError("GP2D.fixed is only valid for fixed_gp_2d")
+            solver = self.gp2d_config.get("solver", "lasrach")
+            self._gp2d = [LuasGP2D(d, solver) for d in self.data]
+            if self._nm == NM_GP2D_FIXED:
+                self._fixed_gp2d = np.asarray(self.gp2d_config.get("fixed", []), dtype=float)
+                if (self._fixed_gp2d.shape != (self.data.n_noise_groups, 4)
+                        or not np.isfinite(self._fixed_gp2d).all() or (self._fixed_gp2d <= 0).any()):
+                    raise ValueError("GP2D.fixed needs [amplitude, days, microns, multiplier] per group")
+
+    @property
+    def is_gp2d(self):
+        return self._nm in (NM_GP2D_FIXED, NM_GP2D_FREE)
+
+    def _init_p_gp2d(self):
+        self._init_p_noise()
+        pars = []
+        for i in range(self.data.n_noise_groups):
+            for name, unit, lo, hi in (("sigma", "flux", -6, -2),
+                                       ("rho_t", "day", -4, 0),
+                                       ("rho_wl", "micron", -3, 1)):
+                pars.append(GParameter(f"gp2d_lg_{name}_{i:02d}", f"GP log10 {name} group {i}",
+                                       f"log10({unit})", UP(lo, hi), (-inf, inf)))
+        self.ps.add_global_block("gp2d_hyperparameters", pars)
+        self._sl_gp2d = self.ps.blocks[-1].slice
+
+    def gp2d_parameters(self, pv):
+        if self._nm == NM_GP2D_FIXED:
+            return self._fixed_gp2d
+        with np.errstate(over="ignore", under="ignore"):
+            return np.column_stack((10.0 ** pv[self._sl_gp2d].reshape(-1, 3), pv[self._sl_wnm]))
+
+    def gp2d_results(self, pv):
+        model = self.flux_model(pv, include_baseline=False)
+        params = self.gp2d_parameters(pv)
+        means, stds, best, residuals = [], [], [], []
+        for d, gp, m in zip(self.data, self._gp2d, model):
+            mean, std = gp.predict(d.fluxes - m, params[d.noise_group])
+            means.append(mean)
+            stds.append(std)
+            best.append(m + mean)
+            residuals.append(d.fluxes - best[-1])
+        return dict(astrophysical_model=model, gp_mean=means, gp_std=stds,
+                    bestfit_model=best, residuals=residuals, gp_hyperparameters=params,
+                    gp_times=[d.time for d in self.data])
 
     def _init_gp(self) -> None:
         """Initializes the Gaussian Process (GP) .
@@ -136,6 +181,8 @@ class NewTSLPF(TSLPF):
             self._init_p_noise()
         elif self._nm == NM_GP_FREE:
             self._init_p_gp() 
+        elif self._nm == NM_GP2D_FREE:
+            self._init_p_gp2d()
         self._init_p_bias()
         self.ps.freeze() 
 
@@ -177,7 +224,7 @@ class NewTSLPF(TSLPF):
             self.spot_model.apply_spots(pv, transit_model)
             if self.spot_model.include_tlse:
                 self.spot_model.apply_tlse(pv, transit_model)
-        if include_baseline:
+        if include_baseline and not self.is_gp2d:
             _baseline_models = self.baseline_model(transit_model)
             for i in range(self.data.size):
                 transit_model[i][:] *= _baseline_models[i]
@@ -257,7 +304,17 @@ class NewTSLPF(TSLPF):
     def lnlikelihood(self, pv: ndarray) -> float:
         """ 1D input only, no vectorization. """ 
         lnl = 0
-        if self._nm == NM_WHITE_MARGINALIZED:
+        if self.is_gp2d:
+            params = self.gp2d_parameters(pv)
+            if not np.isfinite(params).all() or (params <= 0).any():
+                return -1e99
+            try:
+                fmod = self.flux_model(pv, include_baseline=False)
+            except ValueError:
+                return -1e99
+            for d, gp, model in zip(self.data, self._gp2d, fmod):
+                lnl += gp.log_likelihood(d.fluxes - model, params[d.noise_group])
+        elif self._nm == NM_WHITE_MARGINALIZED:
             wn_multipliers = pv[self._sl_wnm]
             try:
                 fmod = self.flux_model(pv, include_baseline=False)
@@ -293,5 +350,4 @@ class NewTSLPF(TSLPF):
         if any(pv <= self.ps.lbounds) | any(pv >= self.ps.ubounds):
             return -1e99
         lnp = self.additional_priors(pv)
-        return -1e99 if not isfinite(lnp) else self.lnlikelihood(pv) 
-    
+        return -1e99 if not isfinite(lnp) else self.lnlikelihood(pv)

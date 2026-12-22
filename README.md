@@ -53,6 +53,58 @@ See [ReLiC documentation](https://relic.readthedocs.io/en/latest/quickstart.html
 
 ---
 
+## Two-dimensional GP likelihood
+
+The optional [Luas](https://github.com/markfortune/luas) backend uses a product
+of Matérn-3/2 correlations in wavelength (microns) and time (days). See
+[Fortune et al. (2026)](https://arxiv.org/abs/2611.09198) and the
+[two-dataset example](demos/config/HD209458b_luas.toml).
+
+```bash
+python -m pip install -e '.[gp2d]'
+cd demos
+python benchmark_luas.py --workers 2
+python run_retrieval.py -c config/HD209458b_luas.toml
+```
+
+The benchmark checks the two solvers and parallel evaluation at the prior
+median. Only the last command launches a retrieval. Use a new output directory
+for each model and mask.
+
+* Set `EXOIRIS.noise_model = "free_gp_2d"` to fit log10 amplitude (relative
+  flux), log10 time scale, log10 wavelength scale, and a linear measurement
+  error multiplier per noise group. Datasets are independent conditional on
+  the parameters. Equal group IDs share hyperparameters only.
+* For `"fixed_gp_2d"`, leave `[PRIORS.NOISE]` empty and supply `fixed` under
+  `[GP2D]` with one row per group starting at 0. All four entries are linear,
+  e.g. `fixed = [[0.0002, 0.02, 0.3, 1.0]]` for one group.
+* `GP2D.solver = "lasrach"` (default) uses a quasiseparable time kernel.
+  `"luas"` diagonalizes both axes. Both require increasing coordinates and
+  at least two channels and two complete exposures per dataset.
+
+The retrieval script calls `fit_white` before GP2D sampling to refine the
+ephemeris, update the transit mask and save `white_fit.png`. The white-light
+fit uses a transit model without a baseline or a GP. Set `SAMPLER.niter_white`
+to control its global optimization (default 1000). The spectroscopic GP
+uses the original normalized fluxes. GP2D skips polynomial normalization,
+covariates and baseline estimation. It drops whole exposures with masked or nonfinite data
+or nonpositive errors, divides flux and errors by each channel's out-of-transit
+median flux, then drops exposures flagged by a 10-sigma cross-channel MAD
+check. The configured ephemeris must identify out-of-transit data. Completeness
+is rechecked after optional wavelength rebinning.
+
+The measurement standard deviations are approximated by a wavelength factor
+times a time factor using least squares in log space. Check the printed 95th
+percentile and maximum relative error before interpreting results.
+The likelihood is exact for this separable noise model. Check that compared
+models use the same observations and normalization before comparing evidence.
+
+Result files include retained times (`gp_times`), linear `gp_hyperparameters`,
+`astrophysical_model`, latent `gp_mean` and `gp_std` conditional on the
+maximum-likelihood parameters, their combined flux model (`bestfit_model`),
+and `residuals`. Prediction uses dense eigendecompositions of each axis
+separately, which can be expensive on very long time series.
+
 ## Citation
 
 Our ReLiC paper is under review.
