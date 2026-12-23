@@ -126,12 +126,20 @@ class RelicVisualization:
 
         tsa = self.relic.exoiris._tsa
 
-        fmod = tsa.flux_model(maxlike_params, include_baseline=False)
-        ffit = tsa.flux_model(maxlike_params, include_baseline=True)
+        if getattr(tsa, "is_gp2d", False):
+            result = tsa.gp2d_results(maxlike_params)
+            fmod, ffit = result["astrophysical_model"], result["bestfit_model"]
+        else:
+            fmod = tsa.flux_model(maxlike_params, include_baseline=False)
+            ffit = tsa.flux_model(maxlike_params, include_baseline=True)
 
         figs = []
         for i, d in enumerate(self.relic.exoiris.data):
-            if tsa._nm in (NM_WHITE_MARGINALIZED, NM_WHITE_PROFILED):
+            if getattr(tsa, "is_gp2d", False):
+                fresidual = result["residuals"][i]
+                scale = result["gp_hyperparameters"][d.noise_group, 3]
+                zres = fresidual / (tsa._gp2d[i].errors * scale)
+            elif tsa._nm in (NM_WHITE_MARGINALIZED, NM_WHITE_PROFILED):
                 wn_multiplier = maxlike_params[tsa._sl_wnm][d.noise_group]
                 fresidual = d.fluxes - ffit[i]
                 # fdetrend = fresidual + fmod[i]

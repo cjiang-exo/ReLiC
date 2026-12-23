@@ -1,0 +1,99 @@
+[PATH]
+lightcurve_files = [
+  "data/JWST/NIRCAM_F322W2.h5",
+  "data/JWST/NIRCAM_F444W.h5",
+]
+spec_resolving_power_files = [
+  "data/resolving_power/NIRCam.dat",
+  "data/resolving_power/NIRCam.dat",
+]
+output_dir = "results/demo_luas/"
+
+[STAR] 
+name        = "SIM209458"
+teff        = [6100, 75]
+logg        = [4.5, 0.1]
+metal       = [0.0, 0.1]
+radius_rsun = [1.19, 0.02]
+
+[PLANET] 
+name                    = "SIM209458b"
+transit_epoch_bjd       = [2459890.2,  0.0001]
+transit_period_d        = [3.5, 0.0001]
+transit_duration_d      = [0.127, 0.0]
+radius_rjup             = [1.39, 0.02]
+mass_mjup               = [0.73, 0.04]
+equilibrium_temperature = [1459, 12]
+circular_orbit          = true
+
+[ATMOSPHERE]
+pressure_layers          = 101
+pressure_bounds_log10bar = [-8, 2]
+wavelength_bounds_micron = "auto"
+chemical_species = [
+  "H2O", "CO2",
+]
+rayleigh_species  = ["H2", "He"]
+continuum_species = ["H2--H2", "H2--He"]
+opacity_mode      = "c-k"
+line_by_line_opacity_sampling = 1
+model_class       = "IsothermalFreeChem"
+
+[EXOIRIS]
+instruments = [
+  "JWST/NIRCam_F322W2",
+  "JWST/NIRCam_F444W"
+]
+wl_range_micron   = [[], []]
+time_range_bjd    = [[], []]
+noise_groups      = [0, 0]
+rebin_resolutions = [0, 0] # set to 0 for native resolution.
+noise_model       = "free_gp_2d"
+solver            = "lasrach" # "lasrach" or "luas" 
+
+[FIXED_PARAMETERS]
+planet_radius_rjup  = 1.39
+star_radius_rsun    = 1.19
+atm_tint            = 100
+
+[PRIORS.TRANSIT]
+rho         = ["NP", 1.0, 0.07, 0.7, 1.4, "stellar density", "cgs"]
+p           = ["NP", 3.5, 0.0001, 0, inf, "transit period", "days"]
+b           = ["NP", 0.5, 0.1, 0, 1, "impact parameter", "R_s"]
+tc_00       = ["UP", 2459890.15, 2459890.25, -inf, inf, "transit epoch", "BJD_TDB"]
+
+[PRIORS.STAR]
+teff        = ["NP", 6100, 75, 5000, 7000, "stellar effective temperature", "K"]
+logg        = ["NP", 4.5, 0.1, 4, 5, "stellar gravity", "log10 cgs"]
+metal       = ["NP", 0.0, 0.1, -1, 1, "stellar metallicity", ""]
+
+[PRIORS.NOISE]
+sigma_m_00        = ["UP", 0.3, 3.0, 0, inf, "noise scale", ""]  
+gp2d_lg_sigma_00  = ["UP", -9, -2, -inf, inf, "log amplitude", "log10"]
+gp2d_lg_rho_t_00  = ["UP", -4, 1, -inf, inf, "log time scale", "log10(day)"]
+gp2d_lg_rho_wl_00 = ["UP", -3, 1, -inf, inf, "log wavelength scale", "log10(micron)"] 
+
+[PRIORS.ATMOSPHERE]
+mp          = ["NP", 0.75, 0.05, 0.5, 1, "planet mass", "M_j"]
+ref_p       = ["UP", -8, 2, -inf, inf, "reference pressure", "log10bar"]
+cloud_p     = ["UP", -8, 2, -inf, inf, "cloud-top pressure", "log10bar"]
+cloud_f     = ["UP", 0.0, 1.0, -inf, inf, "cloud fraction", ""] 
+haze_f      = ["UP", -3, 3, -inf, inf, "haze factor", "log10"] 
+temp0       = ["UP", 300, 3000, -inf, inf, "temperature", "K"] 
+x_h2o       = ["UP", -12, -1, -inf, inf, "mass fraction of h2o", "log10"]
+x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of co2", "log10"]
+
+[SAMPLER]
+method      = "nautilus"
+npools = 4
+stagger_delay = 0.35 # seconds between initial likelihood submissions 
+niter_white = 1000
+n_live_points = 100
+n_effective = 0
+resume       = false
+
+[FASTCHEM]
+element_abundances = "data/fastchem/lodders_2025.dat"
+logk               = "data/fastchem/logK.dat"
+logk_condensates   = "data/fastchem/logK_condensates.dat"
+condensation_mode  = "no_condensation"

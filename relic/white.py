@@ -14,6 +14,7 @@ from .tslpf import NewTSLPF
 
 class NewWhiteLPF(BaseLPF):
     def __init__(self, tsa: NewTSLPF, covariates: list[ndarray] = None):
+        self._use_baseline = not tsa.is_gp2d
 
         if covariates is None:
             covariates = [d.covs for d in tsa.data]
@@ -104,7 +105,7 @@ class NewWhiteLPF(BaseLPF):
     
     def flux_model(self, pv, add_baseline:bool=True):
         mtransit = self.transit_model(pv)
-        if add_baseline:
+        if add_baseline and self._use_baseline:
             baseline = self.baseline(mtransit)
         else:
             baseline = ones_like(mtransit)
@@ -187,4 +188,3 @@ class NewWhiteLPF(BaseLPF):
 
         setp(axs[:, 0], ylabel='Normalized flux')
         return fig
-    

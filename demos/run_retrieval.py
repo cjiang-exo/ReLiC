@@ -2,6 +2,7 @@ import argparse
 import os
 
 os.environ["JAX_ENABLE_X64"] = "1"
+os.environ["JAX_PLATFORMS"] = "cpu"
 for key in ("OMP", "OPENBLAS", "MKL", "NUMEXPR", "NUMBA"):
     os.environ[key + "_NUM_THREADS"] = "1"
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
@@ -22,10 +23,10 @@ if __name__ == "__main__":
 
     relic = Relic(config) # initialize the model with the input configuration
 
-    state_vectors = [None] * len(relic.raw_data) # supply state vectors for each dataset if required
-    relic.update_covariates(state_vectors)
-
-    fit_white(relic) # fit the white light curve
+    if not relic.uses_gp2d:
+        state_vectors = [None] * len(relic.raw_data)
+        relic.update_covariates(state_vectors)
+    fit_white(relic)
 
     relic.run_test(3) # testing the likelihood function using 3 random samples
 

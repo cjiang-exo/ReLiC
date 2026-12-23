@@ -39,6 +39,12 @@ dependencies = [
     "celerite2",
 ]
 
+[project.optional-dependencies]
+gp2d = [
+    "tinygp @ git+https://github.com/dfm/tinygp.git@814e3813d645f3d3dd5639cd2dfb6da025252c05",
+    "luas-gp @ git+https://github.com/markfortune/luas.git@51d09ff2e147642c2e29455f289f9ddcc1fb5c6b",
+]
+
 [project.urls]
 Repository = "https://github.com/cjiang-exo/ReLiC"
 
