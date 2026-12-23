@@ -562,7 +562,7 @@ class Relic:
             return tsa.gp2d_results(pv)
         return dict(bestfit_model=tsa.flux_model(pv, include_baseline=True))
 
-    def run_nautilus(self, prior: Callable, loglikelihood: Callable, pool: Optional[Pool] = None, n_networks: int = 8) -> tuple[NautilusSampler, dict]:
+    def run_nautilus(self, prior: Callable, loglikelihood: Callable, pool: Pool | tuple | None = None, n_networks: int = 8) -> tuple[NautilusSampler, dict]:
         """ Run nested sampling with Nautilus.
 
         Returns

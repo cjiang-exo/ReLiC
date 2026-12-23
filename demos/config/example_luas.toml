@@ -49,7 +49,7 @@ time_range_bjd    = [[], []]
 noise_groups      = [0, 0]
 rebin_resolutions = [0, 0] # set to 0 for native resolution.
 noise_model       = "free_gp_2d"
-solver            = "luas" # "lasrach" or "luas" 
+solver            = "lasrach" # "lasrach" or "luas" 
 
 [FIXED_PARAMETERS]
 planet_radius_rjup  = 1.39
@@ -86,6 +86,7 @@ x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of co2", "log10"]
 [SAMPLER]
 method      = "nautilus"
 npools = 4
+stagger_delay = 0.35 # seconds between initial likelihood submissions 
 niter_white = 1000
 n_live_points = 100
 n_effective = 0
