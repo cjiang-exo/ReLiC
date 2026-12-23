@@ -1,5 +1,6 @@
 import multiprocessing as mp
 import os
+import time
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
@@ -160,11 +161,39 @@ def likelihood_pool(relic):
         yield pool
 
 
+class _StaggeredPool:
+    """Space out the first wave of likelihood submissions in each batch."""
+
+    def __init__(self, pool, workers, delay):
+        self.pool = pool
+        self.size = workers
+        self.delay = delay
+
+    def map(self, func, items):
+        items = list(items)
+        if len(items) < self.size:
+            return self.pool.map(func, items)
+
+        jobs = []
+        for i, item in enumerate(items):
+            if 0 < i < self.size:
+                time.sleep(self.delay)
+            jobs.append(self.pool.apply_async(func, (item,)))
+        # Nautilus pairs likelihoods with points in submission order.
+        return [job.get() for job in jobs]
+
+
 def run(relic):
     """Run the configured sampler using spawn workers."""
     settings = relic.cfg["SAMPLER"]
     if settings["method"] == "nautilus":
+        delay = settings.get("stagger_delay", 0)
+        if type(delay) not in (int, float) or not np.isfinite(delay) or delay < 0:
+            raise ValueError("stagger_delay must be a finite, non-negative number of seconds")
         with likelihood_pool(relic) as pool:
+            if pool is not None and delay > 0:
+                # Nautilus accepts separate maps for likelihood and sampler work.
+                pool = (_StaggeredPool(pool, settings["npools"], delay), pool)
             return relic.run_nautilus(prior=relic.prior_transform, loglikelihood=evaluate, pool=pool)
     if settings["method"] == "emcee":
         with worker_pool(relic.lnposterior_mcmc, settings["npools"]) as pool:

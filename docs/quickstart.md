@@ -64,6 +64,11 @@ ReLiC is configured through a TOML file. A configuration includes `[PATH]`, `[ST
 
 Set `npools = 1` in `[SAMPLER]` for serial execution.
 
+For memory-intensive Nautilus runs with `relic.parallel.run`, set
+`stagger_delay = 0.35` in `[SAMPLER]` to space the first `npools` likelihood
+submissions in each batch 0.35 seconds apart. Omit the option or set it to zero for normal scheduling.
+Serial runs, white-light fitting and emcee are unaffected.
+
 Below is an annotated configuration for an isothermal atmosphere assuming free chemical compositions. Replace the input paths and adjust the stellar, planetary, and prior values for your observations. Keep the atmospheric priors in the order expected by the chosen model; for free chemistry, the mass-fraction priors must also follow `chemical_species` order.
 
 ```toml
@@ -148,6 +153,7 @@ npools      = 10    # number of processes for multiprocessing
 niter_white = 1000  # number of DE iterations for white-light curve fitting
 n_live_points = 100  # number of live points
 n_effective = 400   # minimum effective sample size (stopping criterion)
+stagger_delay = 0.35  # seconds between initial likelihood submissions
 resume          = false  # resume from the latest checkpoint
 ```
  
