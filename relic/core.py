@@ -293,6 +293,10 @@ class Relic:
     def _init_ExoIris(self):
         print("\nInitializing ExoIris model...", flush=True)
 
+        gp2d = dict(self.cfg.get("GP2D", {}))
+        if "solver" in self.cfg["EXOIRIS"]:
+            gp2d["solver"] = self.cfg["EXOIRIS"]["solver"]
+
         return RelicExoIris( 
             name           = self.cfg["PLANET"]["name"], 
             ldmodel        = self.ldmodel, 
@@ -300,7 +304,7 @@ class Relic:
             atmos_model    = self.atmos_model,  
             spec_resolving_power_files = self.cfg["PATH"]["spec_resolving_power_files"],
             circular_orbit = self.cfg["PLANET"]["circular_orbit"],
-            gp2d           = self.cfg.get("GP2D"),
+            gp2d           = gp2d,
             noise_model    = self.cfg["EXOIRIS"]["noise_model"],  
         )
     

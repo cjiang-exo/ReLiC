@@ -48,10 +48,8 @@ wl_range_micron   = [[], []]
 time_range_bjd    = [[], []]
 noise_groups      = [0, 0]
 rebin_resolutions = [0, 0] # set to 0 for native resolution.
-noise_model        = "free_gp_2d"
-
-[GP2D]
-solver = "luas" # "lasrach" or "luas" 
+noise_model       = "free_gp_2d"
+solver            = "luas" # "lasrach" or "luas" 
 
 [FIXED_PARAMETERS]
 planet_radius_rjup  = 1.39
