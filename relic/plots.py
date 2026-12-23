@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as pl
 import os   
 from typing import TYPE_CHECKING
-from numpy import ndarray, savetxt, where, diff, median, sqrt
+from numpy import ndarray, savetxt, sqrt
 from astropy.visualization import ZScaleInterval 
 from exoiris import TSData
 from pytransit.orbits import fold
@@ -17,6 +17,20 @@ NM_GP_FIXED = 1
 NM_GP_FREE = 2
 NM_WHITE_PROFILED = 3
 
+def _bin_gaps(left, right):
+    """Yield uncovered intervals between retained bins, ignoring roundoff."""
+    tol = 32 * np.finfo(float).eps * np.max(np.abs(left))
+    idx = np.flatnonzero(left[1:] - right[:-1] > tol)
+    return zip(right[idx], left[idx + 1])
+
+def _blank_grid_gaps(ax, d):
+    # pcolormesh infers contiguous cells from centers, bridging gaps.
+    for start, stop in _bin_gaps(d._tm_l_edges, d._tm_r_edges):
+        for panel in ax:
+            panel.axvspan(start, stop, facecolor='white', lw=0, zorder=1)
+    for start, stop in _bin_gaps(d._wl_l_edges, d._wl_r_edges):
+        for panel in ax:
+            panel.axhspan(start, stop, facecolor='white', lw=0, zorder=1)
 
 class RelicVisualization:
     """Plot ReLic results and return figures after closing them."""
@@ -99,10 +113,7 @@ class RelicVisualization:
             _im0 = ax[0].pcolormesh(_t, _w, d.fluxes, shading='auto', vmin=vmin, vmax=vmax, zorder=0)
             _im1 = ax[1].pcolormesh(_t, _w, d.errors*100, shading='auto', zorder=0)
 
-            disc_cols = where(diff(_t) > 5 * median(diff(_t)))[0]
-            for _c in disc_cols:
-                ax[0].axvspan(_t[_c], _t[_c + 1], facecolor='white', lw=0, alpha=1, zorder=1)
-                ax[1].axvspan(_t[_c], _t[_c + 1], facecolor='white', lw=0, alpha=1, zorder=1)
+            _blank_grid_gaps(ax, d)
 
             ax[0].set_title('Fluxes', fontsize='medium')
             ax[1].set_title('Errors [%]', fontsize='medium')
@@ -198,19 +209,14 @@ class RelicVisualization:
             zscale = ZScaleInterval(contrast=0.5)
             vmin, vmax = zscale.get_limits(d.fluxes)
             im_f = ax[0].pcolormesh(d.time, d.wavelength, d.fluxes, shading='auto', 
-                                    vmin=vmin, vmax=vmax)
+                                    vmin=vmin, vmax=vmax, zorder=0)
             vmin, vmax = zscale.get_limits(ffit[i])
             im_m = ax[1].pcolormesh(d.time, d.wavelength, ffit[i], shading='auto', 
-                                    vmin=vmin, vmax=vmax)
+                                    vmin=vmin, vmax=vmax, zorder=0)
             im_z = ax[2].pcolormesh(d.time, d.wavelength, zres, shading='auto',
-                                    vmin=-4, vmax=4, cmap='RdYlBu_r')
+                                    vmin=-4, vmax=4, cmap='RdYlBu_r', zorder=0)
 
-            _t = d.time
-            disc_cols = where(diff(_t) > 5 * median(diff(_t)))[0]
-            for _c in disc_cols:
-                ax[0].axvspan(_t[_c], _t[_c + 1], facecolor='white', lw=0, alpha=1, zorder=1)
-                ax[1].axvspan(_t[_c], _t[_c + 1], facecolor='white', lw=0, alpha=1, zorder=1)
-                ax[2].axvspan(_t[_c], _t[_c + 1], facecolor='white', lw=0, alpha=1, zorder=1)
+            _blank_grid_gaps(ax, d)
 
             [a.set_xlabel('Time [BJD]') for a in ax]
             [a.set_ylabel('Wavelength [μm]') for a in ax]

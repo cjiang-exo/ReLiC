@@ -1,23 +1,76 @@
 import numpy as np
 
+
+def _complete_grid(bad, out_of_transit):
+    """Search for a large complete wavelength x time grid, consuming bad."""
+    rows = np.ones(bad.shape[0], dtype=bool)
+    cols = np.ones(bad.shape[1], dtype=bool)
+    nr, nc = bad.shape
+    row_counts = bad.sum(axis=1)
+    col_counts = bad.sum(axis=0)
+    best = None
+    score = (0, 0)
+    while True:
+        # Try finishing on either axis at every step. This includes the old
+        # exposure-only solution. Prefer spectral coverage for equal areas.
+        for r, c in ((rows, cols & (col_counts == 0)),
+                     (rows & (row_counts == 0), cols)):
+            h, w = r.sum(), c.sum()
+            if h >= 2 and w >= 2 and (h * w, h) > score and (c & out_of_transit).any():
+                score = (h * w, h)
+                best = r.copy(), c.copy()
+
+        if nr * nc <= score[0] or nr <= 2 or nc <= 2:
+            break
+        # Greedily drop the line with the largest remaining bad fraction.
+        i, j = row_counts.argmax(), col_counts.argmax()
+        if row_counts[i] == 0:
+            break
+        # A bad cell in the last out-of-transit exposure forces a row cut.
+        forced = out_of_transit[j] and (cols & out_of_transit).sum() == 1
+        if forced:
+            i = bad[:, j].argmax()
+        if forced or row_counts[i] * nr > col_counts[j] * nc:
+            col_counts -= bad[i]
+            bad[i] = False
+            row_counts[i] = 0
+            rows[i] = False
+            nr -= 1
+        else:
+            row_counts -= bad[:, j]
+            bad[:, j] = False
+            col_counts[j] = 0
+            cols[j] = False
+            nc -= 1
+    return best
+
+
 def drop_incomplete(d):
-    """Remove whole exposures, including their time edges and metadata."""
+    """Remove bad cells by trimming whole channels and/or exposures."""
+    if not d.transit_mask.any():
+        raise ValueError(f"{d.name}: GP normalization needs out-of-transit exposures")
     valid = d.mask & np.isfinite(d.fluxes) & np.isfinite(d.errors) & (d.errors > 0)
-    keep = valid.all(axis=0) & np.isfinite(d.time)
-    if keep.sum() < 2:
-        raise ValueError(f"{d.name}: fewer than two complete GP exposures")
-    if not keep.all():
-        print(f"{d.name}: dropping {(~keep).sum()}/{keep.size} incomplete exposures")
-        d.mask[:, ~keep] = False
-        d.remove_fully_masked()
+    valid &= np.isfinite(d.time)
+    valid &= np.isfinite(d.wavelength)[:, None]
+    if valid.all() and min(valid.shape) >= 2:
+        return
+    keep = _complete_grid(~valid, d.transit_mask)
+    if keep is None:
+        raise ValueError(f"{d.name}: could not find a complete 2x2 or larger GP grid "
+                         "with out-of-transit data")
+    rows, cols = keep
+    print(f"{d.name}: dropping {(~rows).sum()}/{rows.size} channels and "
+          f"{(~cols).sum()}/{cols.size} exposures, retaining "
+          f"{rows.sum() * cols.sum()}/{valid.sum()} valid points")
+    d.mask[~rows] = False
+    d.mask[:, ~cols] = False
+    d.remove_fully_masked()
 
 
 def prepare_grid(d):
     if hasattr(d, "response_function") or d.nwl < 2:
         raise ValueError("GP2D requires spectroscopic data with at least two channels")
     drop_incomplete(d)
-    if not d.transit_mask.any():
-        raise ValueError(f"{d.name}: GP normalization needs out-of-transit exposures")
     scale = np.median(d.fluxes[:, d.transit_mask], axis=1, keepdims=True)
     if not np.all(np.isfinite(scale) & (scale > 0)):
         raise ValueError(f"{d.name}: invalid out-of-transit median")
