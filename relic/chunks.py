@@ -1,4 +1,7 @@
 """Single-process line-by-line wavelength blocks."""
+from contextlib import redirect_stdout
+from io import StringIO
+
 import numpy as np
 import jax.numpy as jnp
 from jax import lax
@@ -52,11 +55,25 @@ class ChunkedRadtrans:
     def __init__(self, windows, n, kwargs, backend):
         self.blocks = []
         grids = []
+        inventory = set()
         for lo, hi in windows:
             edges = np.geomspace(lo, hi, n + 1)
             for i, (left, right) in enumerate(zip(edges[:-1], edges[1:])):
-                rt = backend(**{**kwargs, "wavelength_boundaries": [left, right]},
-                              line_by_line_opacity_sampling=1)
+                options = dict(kwargs, wavelength_boundaries=[left, right],
+                               line_by_line_opacity_sampling=1)
+                # pRT prints the same opacity inventory for every LBL block.
+                output = StringIO()
+                try:
+                    with redirect_stdout(output):
+                        rt = backend(**options)
+                except Exception:
+                    print(output.getvalue(), end="")
+                    raise
+                for line in output.getvalue().splitlines(keepends=True):
+                    if line not in inventory:
+                        print(line, end="")
+                    if "opacities" in line and line.lstrip().startswith(("Loading ", "Successfully loaded ")):
+                        inventory.add(line)
                 grid = np.asarray(rt.get_wavelengths())
                 # pRT 4 brackets the right edge only. Drop the shared
                 # sample using the actual grid, avoiding float32 edge rounding.

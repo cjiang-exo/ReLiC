@@ -5,6 +5,7 @@ import sys
 import tomllib
 from functools import reduce
 from multiprocessing.pool import Pool
+from time import perf_counter
 from typing import Callable, Literal, Optional
 
 import h5py
@@ -21,7 +22,8 @@ from nautilus import Sampler as NautilusSampler
 
 from .atmosphere import BaseAtmosphere
 from .limb_darkening import DirectLDTkLD as ResponseLDTkLD
-from .tslpf import NewTSLPF
+from .tslpf import NewTSLPF, GP2D_MODELS
+from .luas_gp import prepare_grid, drop_incomplete
 from .white import NewWhiteLPF
 from .plots import RelicVisualization
 from .chunks import observing_windows
@@ -89,6 +91,10 @@ class Relic:
 
         print("Initialization complete.", flush=True) 
         print("Time spent: ", datetime.now() - t_start, flush=True)
+
+    @property
+    def uses_gp2d(self):
+        return self.cfg.get("EXOIRIS", {}).get("noise_model") in GP2D_MODELS
 
     def _validate_config(self, configuration_file: str):
 
@@ -214,6 +220,12 @@ class Relic:
                     fluxes = fluxes.T
                     flux_errors = flux_errors.T
  
+            if self.uses_gp2d and not np.isfinite(time).all():
+                keep = np.isfinite(time)
+                print(f"Dataset {i}: dropping {(~keep).sum()} nonfinite exposure times")
+                if keep.sum() < 2:
+                    raise ValueError("GP2D requires two or more finite exposure times")
+                time, fluxes, flux_errors = time[keep], fluxes[:, keep], flux_errors[:, keep]
             dlist.append(TSData(
                 time        = np.asarray(time),
                 wavelength  = wavelength, 
@@ -222,7 +234,7 @@ class Relic:
                 wl_edges    = wl_edges, 
                 name        = self.cfg['EXOIRIS']['instruments'][i] + f"_d{i}", 
                 noise_group = self.cfg["EXOIRIS"]["noise_groups"][i], 
-                n_baseline  = self.cfg['EXOIRIS']['n_baselines'][i],
+                n_baseline  = 0 if self.uses_gp2d else self.cfg['EXOIRIS']['n_baselines'][i],
             ))
             if response is not None:
                 dlist[-1].response_function = response
@@ -238,9 +250,12 @@ class Relic:
                 p   = self.cfg["PLANET"]["transit_period_d"][0],
                 t14 = self.cfg["PLANET"]["transit_duration_d"][0]
             ) 
-            dlist[-1].normalize_to_poly()
-            if response is None:
-                dlist[-1].mask_outliers(sigma=10.0)
+            if self.uses_gp2d:
+                prepare_grid(dlist[-1])
+            else:
+                dlist[-1].normalize_to_poly()
+                if response is None:
+                    dlist[-1].mask_outliers(sigma=10.0)
 
             print("Loaded dataset #{0:d} with nwl={1:d}, nt={2:d}.".format(
                 i, *dlist[i].fluxes.shape
@@ -249,6 +264,8 @@ class Relic:
             r = self.cfg["EXOIRIS"]["rebin_resolutions"][i]
             if r > 0:
                 dlist[-1] = dlist[-1].bin_wavelength(r=r, estimate_errors=False)
+                if self.uses_gp2d:
+                    drop_incomplete(dlist[-1])
                 print(f"  Rebinned to resolution R={r}. "
                       f"New nwl={dlist[-1].fluxes.shape[0]}.", flush=True)
             else:
@@ -259,20 +276,26 @@ class Relic:
     def _init_LDModel(self): 
         print('\nInitializing LDTk model...', flush=True)
 
-        _t = self.cfg['STAR']['teff']
-        _g = self.cfg['STAR']['logg']
-        _m = self.cfg['STAR']['metal']
-        
-        return ResponseLDTkLD(
+        ldmodel = ResponseLDTkLD(
             data    = self.tsdata, 
-            teff    = (_t[0], max(_t[1], 50)),
-            logg    = (_g[0], max(_g[1], 0.02)),
-            metal   = (_m[0], max(_m[1], 0.02)),
+            teff    = tuple(self.cfg['STAR']['teff']),
+            logg    = tuple(self.cfg['STAR']['logg']),
+            metal   = tuple(self.cfg['STAR']['metal']),
             dataset = 'visir'
         )
+
+        print('Selected LDTk model grid:', flush=True)
+        for index, name in enumerate(('teff (K)', 'logg', 'metal')):
+            nodes = np.unique(ldmodel.sc.points[:, index])
+            print(f'  {name}: [{nodes[0]}, {nodes[-1]}], {len(nodes)} grid points', flush=True)
+        return ldmodel
     
     def _init_ExoIris(self):
         print("\nInitializing ExoIris model...", flush=True)
+
+        gp2d = dict(self.cfg.get("GP2D", {}))
+        if "solver" in self.cfg["EXOIRIS"]:
+            gp2d["solver"] = self.cfg["EXOIRIS"]["solver"]
 
         return RelicExoIris( 
             name           = self.cfg["PLANET"]["name"], 
@@ -281,6 +304,7 @@ class Relic:
             atmos_model    = self.atmos_model,  
             spec_resolving_power_files = self.cfg["PATH"]["spec_resolving_power_files"],
             circular_orbit = self.cfg["PLANET"]["circular_orbit"],
+            gp2d           = gp2d,
             noise_model    = self.cfg["EXOIRIS"]["noise_model"],  
         )
     
@@ -330,7 +354,10 @@ class Relic:
         """ Update all prior functions"""
         all_priors = self.cfg["PRIORS"]["TRANSIT"].copy()
         all_priors.update(self.cfg["PRIORS"]["STAR"])
-        all_priors.update(self.cfg["PRIORS"]["NOISE"])
+        noise_priors = self.cfg["PRIORS"].get("NOISE", {})
+        if self.cfg["EXOIRIS"]["noise_model"] == "fixed_gp_2d" and noise_priors:
+            raise ValueError("Leave PRIORS.NOISE empty for fixed_gp_2d")
+        all_priors.update(noise_priors)
         all_priors.update(self.cfg["PRIORS"]["ATMOSPHERE"])
         for k, v in all_priors.items():  
             _ptype, _a, _b = v[:3]
@@ -347,6 +374,8 @@ class Relic:
     def update_covariates(self, additional_covariates: list[np.ndarray], ):
         """ Generate baseline covariates, 
         optionally appending external state vectors. """
+        if self.uses_gp2d:
+            return
         covariates = self.generate_covariates(additional_covariates)
         for i, cov in enumerate(covariates):
             self.exoiris.data[i].covs = cov.copy()
@@ -378,9 +407,9 @@ class Relic:
     def fit_white(self, pool:Optional[Pool]=None, lnpost:Optional[Callable]=None, npop=100):
         """Optimize the white-light model to validate covariates and refine the
         transit ephemeris, then re-mask the data using the fitted ephemeris."""
-        print("Fitting white light curves to validate covariates...", flush=True)
+        print("Fitting white light curves to refine the transit ephemeris...", flush=True)
 
-        niter = self.cfg["SAMPLER"]["niter_white"] 
+        niter = self.cfg["SAMPLER"].get("niter_white", 1000)
         vectorize = True if pool is None else False
 
         if pool is not None and lnpost is None:
@@ -513,7 +542,7 @@ class Relic:
         results = {
             'param_names': [parameter.name for parameter in self.exoiris.ps],
             'maxlike_params': maxlike_params,
-            'bestfit_model': tsa.flux_model(maxlike_params, include_baseline=True),
+            **self._bestfit_results(maxlike_params),
             'posterior_samples': samples,
             'chain': sampler.get_chain(),
             'log_posterior_chain': sampler.get_log_prob(),
@@ -526,6 +555,12 @@ class Relic:
         print(f"Sampling results saved to {outname}")
 
         return results
+
+    def _bestfit_results(self, pv):
+        tsa = self.exoiris._tsa
+        if self.uses_gp2d:
+            return tsa.gp2d_results(pv)
+        return dict(bestfit_model=tsa.flux_model(pv, include_baseline=True))
 
     def run_nautilus(self, prior: Callable, loglikelihood: Callable, pool: Optional[Pool] = None, n_networks: int = 8) -> tuple[NautilusSampler, dict]:
         """ Run nested sampling with Nautilus.
@@ -565,14 +600,13 @@ class Relic:
         samples, log_w, log_l = sampler.posterior()
         pnames = [p.name for p in self.exoiris.ps]
         maxlike_params = samples[log_l.argmax()]
-        bestfit_model  = self.exoiris._tsa.flux_model(maxlike_params, include_baseline=True) 
         results = {
             'log_evidence': sampler.log_z,
             'log_evidence_error': 1 / np.sqrt(sampler.n_eff),
             'n_effective_samples': sampler.n_eff,
             'param_names': pnames,
             'maxlike_params': maxlike_params,
-            'bestfit_model': bestfit_model,
+            **self._bestfit_results(maxlike_params),
             'posterior_samples': samples,
             'log_weights': log_w,
             'log_likelihoods': log_l,
@@ -610,13 +644,22 @@ class Relic:
             rng = default_rng(seed)
             unit_cubes = rng.uniform(size=(nsamples, ndim))
             prior_params = [self.prior_transform(c) for c in unit_cubes]
-            pp = [self.lnlikelihood_ns(p) for p in prior_params]
-            [print(f"lnprob = {_v:.6e}") for _v in pp] 
+            evaluate = self.lnlikelihood_ns
+            evaluation_name = 'likelihood'
 
         elif self.cfg['SAMPLER']['method'] == 'emcee':
             prior_params = self.sample_from_prior(nsamples)
-            pp = [self.lnposterior_mcmc(_p) for _p in prior_params]
-            [print(f"lnprob = {_v:.6e}") for _v in pp]
+            evaluate = self.lnposterior_mcmc
+            evaluation_name = 'posterior'
+
+        start = perf_counter()
+        pp = [evaluate(p) for p in prior_params]
+        elapsed = perf_counter() - start
+        [print(f"lnprob = {_v:.6e}") for _v in pp]
+        if pp:
+            print(f"Average {evaluation_name} evaluation time: {elapsed / len(pp) * 1000:.1f} ms")
+        else:
+            print(f"Average {evaluation_name} evaluation time: unavailable (no samples)")
 
         print("Test complete.") 
         return prior_params, pp
@@ -626,7 +669,8 @@ class RelicExoIris(ExoIris):
             atmos_model: BaseAtmosphere, spec_resolving_power_files: list[str] = None,  
             tmpars: dict | None = None,
             circular_orbit: bool = True, noise_model: Literal["white_profiled", 
-            "white_marginalized", "fixed_gp", "free_gp"] = 'white_profiled',  
+            "white_marginalized", "fixed_gp", "free_gp", "fixed_gp_2d", "free_gp_2d"] = 'white_profiled',
+            gp2d=None,
         ):
         
         data = TSDataGroup([data]) if isinstance(data, TSData) else data
@@ -651,7 +695,8 @@ class RelicExoIris(ExoIris):
             raise ValueError("The epoch groups must start from 0 and be consecutive.")
  
         self._tsa = NewTSLPF(self, name, ldmodel, data, atmos_model=atmos_model, 
-            spec_resolving_power_files=spec_resolving_power_files, tmpars=tmpars, noise_model=noise_model, circular_orbit=circular_orbit)
+            spec_resolving_power_files=spec_resolving_power_files, tmpars=tmpars, noise_model=noise_model,
+            circular_orbit=circular_orbit, gp2d=gp2d)
         self._wa: None | NewWhiteLPF = None
 
         self.nthreads: int = 1
