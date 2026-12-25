@@ -24,8 +24,14 @@ def _bin_gaps(left, right):
     return zip(right[idx], left[idx + 1])
 
 def _blank_grid_gaps(ax, d):
-    # pcolormesh infers contiguous cells from centers, bridging gaps.
-    for start, stop in _bin_gaps(d._tm_l_edges, d._tm_r_edges):
+ 
+    left, right = d._tm_l_edges, d._tm_r_edges
+    if d.time.size > 1:
+        cadence = np.median(np.diff(d.time))
+        wide = (right - left) > 5 * cadence
+        left = np.where(wide, d.time - 0.5 * cadence, left)
+        right = np.where(wide, d.time + 0.5 * cadence, right)
+    for start, stop in _bin_gaps(left, right):
         for panel in ax:
             panel.axvspan(start, stop, facecolor='white', lw=0, zorder=1)
     for start, stop in _bin_gaps(d._wl_l_edges, d._wl_r_edges):
