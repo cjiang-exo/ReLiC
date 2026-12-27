@@ -15,13 +15,13 @@ DEFAULT_CFG = "config/HD209458b_ns.toml"
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("-c", "--config", default=DEFAULT_CFG)
-    config = parser.parse_args().config
+    parser.add_argument("-c", "--config", default=DEFAULT_CFG) 
+    args = parser.parse_args()
 
     from relic import Relic
     from relic.parallel import fit_white, run
 
-    relic = Relic(config) # initialize the model with the input configuration
+    relic = Relic(args.config) # initialize the model with the input configuration
 
     if not relic.uses_gp2d:
         state_vectors = [None] * len(relic.raw_data)
