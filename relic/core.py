@@ -424,7 +424,7 @@ class Relic:
 
         self.exoiris._wa.optimize()
 
-        self.exoiris.period = self.exoiris._wa.de.minimum_location[0]
+        self.exoiris.period = self.exoiris._wa.best_fit[0]
         self.exoiris.zero_epoch = self.exoiris._wa.transit_center
         self.exoiris.transit_duration = self.exoiris._wa.transit_duration
         self.exoiris.data.mask_transit(self.exoiris.zero_epoch, 

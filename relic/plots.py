@@ -62,11 +62,11 @@ class RelicVisualization:
         ncols = self.relic.exoiris.data.size
         fig, axs = pl.subplots(3, ncols, figsize=(3 * ncols, 7.2),
                                sharey='row', sharex='col', squeeze=False)
-        pv = white.de.minimum_location
+        pv = white.best_fit
         period = pv[0]
         transit_centers = pv[white._sl_tc]
         transit = np.asarray(white.transit_model(pv)).reshape(-1)
-        model = np.asarray(white.flux_model(pv)).reshape(-1)
+        model = np.asarray(white.fitted_flux(pv)).reshape(-1)
         residuals = white.ofluxa - model
         detrended = transit + residuals
         duration = white.transit_duration

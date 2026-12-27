@@ -46,7 +46,7 @@ instruments = [
 ]
 wl_range_micron   = [[], []]
 time_range_bjd    = [[], []]
-noise_groups      = [0, 0]
+noise_groups      = [0, 1]
 rebin_resolutions = [0, 0] # set to 0 for native resolution.
 noise_model       = "free_gp_2d"
 solver            = "lasrach" # "lasrach" or "luas" 
@@ -72,6 +72,10 @@ sigma_m_00        = ["UP", 0.3, 3.0, 0, inf, "noise scale", ""]
 gp2d_lg_sigma_00  = ["UP", -9, -2, -inf, inf, "log amplitude", "log10"]
 gp2d_lg_rho_t_00  = ["UP", -4, 1, -inf, inf, "log time scale", "log10(day)"]
 gp2d_lg_rho_wl_00 = ["UP", -3, 1, -inf, inf, "log wavelength scale", "log10(micron)"] 
+sigma_m_01        = ["UP", 0.3, 3.0, 0, inf, "noise scale", ""]  
+gp2d_lg_sigma_01  = ["UP", -9, -2, -inf, inf, "log amplitude", "log10"]
+gp2d_lg_rho_t_01  = ["UP", -4, 1, -inf, inf, "log time scale", "log10(day)"]
+gp2d_lg_rho_wl_01 = ["UP", -3, 1, -inf, inf, "log wavelength scale", "log10(micron)"] 
 
 [PRIORS.ATMOSPHERE]
 mp          = ["NP", 0.75, 0.05, 0.5, 1, "planet mass", "M_j"]

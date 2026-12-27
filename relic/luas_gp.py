@@ -111,6 +111,15 @@ class LuasGP2D:
     def errors(self):
         return np.outer(self.a, self.b)
 
+    def white_parameters(self, params):
+        """Project the fixed wavelength covariance onto the white light curve."""
+        amp, rho_t, rho_wl, multiplier = params
+        w = self.a**-2
+        w /= w.sum()
+        z = np.sqrt(3) * np.abs(np.subtract.outer(self.x, self.x)) / rho_wl
+        corr = (1 + z) * np.exp(-z)
+        return amp * np.sqrt(w @ corr @ w), rho_t, multiplier
+
     def __getstate__(self):
         # Rebuild compiled functions locally in spawned workers.
         return dict(vars(self), _gp=None)
