@@ -63,7 +63,7 @@ b           = ["NP", 0.5, 0.1, 0, 1, "impact parameter", "R_s"]
 tc_00       = ["UP", 2459890.15, 2459890.25, -inf, inf, "transit epoch", "BJD_TDB"]
 
 [PRIORS.STAR]
-teff        = ["NP", 6100, 75, 5000, 7000, "stellar effective temperature", "K"]
+teff        = ["NP", 6100, 75, 5800, 6400, "stellar effective temperature", "K"]
 logg        = ["NP", 4.5, 0.1, 4, 5, "stellar gravity", "log10 cgs"]
 metal       = ["NP", 0.0, 0.1, -1, 1, "stellar metallicity", ""]
 
