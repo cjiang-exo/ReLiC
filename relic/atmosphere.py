@@ -8,6 +8,7 @@ from numpy import array, full_like, logspace, ndarray, where, zeros_like, zeros
 from petitRADTRANS.physical_constants import m_jup, r_jup_mean, r_sun, G as g_const
 from .chunks import make_radtrans, transit_radii
 from petitRADTRANS.chemistry.pre_calculated_chemistry import PreCalculatedEquilibriumChemistryTable
+from petitRADTRANS.chemistry.prt_molmass import get_species_molar_mass
 from petitRADTRANS.chemistry.utils import compute_mean_molar_masses
 from pytransit.orbits import as_from_rhop
 import pyfastchem as fc
@@ -61,18 +62,40 @@ class IsothermalFreeChem(BaseAtmosphere):
             line_opacity_mode          = cfg["ATMOSPHERE"]["opacity_mode"], 
         ) 
 
+        # Keep the filling H2/He mass ratio fixed when filling the remaining volume.
+        self._filling_molar_mass = 1.0 / (
+            0.762 / get_species_molar_mass("H2") + 0.238 / get_species_molar_mass("He")
+        )
+        self._line_molar_masses = array([
+            get_species_molar_mass(sp.split(".R")[0]) for sp in self.radtrans.line_species
+        ])
         self.mass_fractions = {
-            "H2": full_like(self.pressures_bar, 0.762),
-            "He": full_like(self.pressures_bar, 0.238),
+            sp: zeros_like(self.pressures_bar) for sp in ("H2", "He", *self.radtrans.line_species)
         }
-        self.mass_fractions.update({
-            sp: full_like(self.pressures_bar, 1e-3) for sp in self.radtrans.line_species
-        })
 
         self.wavelengths      = array(self.radtrans.get_wavelengths()) * 1e4 # micron
         self.planet_radius_cm = cfg["FIXED_PARAMETERS"]["planet_radius_rjup"] * r_jup_mean
         self.star_radius_cm   = cfg["FIXED_PARAMETERS"]["star_radius_rsun"] * r_sun
         self._cgravity        = g_const * m_jup / self.planet_radius_cm**2 
+
+    def _set_free_chemistry(self, log_vmrs: ndarray) -> ndarray:
+        """Convert vertically constant log10 VMRs to pRT mass fractions and mean molar masses."""
+        species = self.radtrans.line_species
+        vmrs = 10.0 ** log_vmrs[:len(species)]
+        total = vmrs.sum()
+        if total > 1.0:
+            # Preserve relative abundances 
+            vmrs /= total
+            total = 1.0
+
+        filling_mass = (1.0 - total) * self._filling_molar_mass
+        gas_masses = vmrs * self._line_molar_masses
+        mean_molar_mass = filling_mass + gas_masses.sum()
+        self.mass_fractions["H2"][:] = 0.762 * filling_mass / mean_molar_mass
+        self.mass_fractions["He"][:] = 0.238 * filling_mass / mean_molar_mass
+        for sp, mass in zip(species, gas_masses):
+            self.mass_fractions[sp][:] = mass / mean_molar_mass
+        return full_like(self.pressures_bar, mean_molar_mass)
 
     def __call__(self, pv: ndarray, return_contribution: bool = False) -> ndarray:
         """ Input pv and return transit depths.
@@ -87,25 +110,7 @@ class IsothermalFreeChem(BaseAtmosphere):
 
         temperatures = self.get_temperatures(self.pressures_bar, atm_params[5])
 
-        line_species = self.radtrans.line_species
-        mmrs = 10.0 ** atm_params[6:6+len(line_species)]
-
-        for sp, mmr in zip(line_species, mmrs):
-            self.mass_fractions[sp][:] = mmr
-
-        # Normalize the mass fractions to ensure they sum to 1.
-        _msum = float(mmrs.sum())
-        if _msum <= 1.0:
-            h2_he = 1.0 - _msum
-            self.mass_fractions["H2"][:] = 0.762 * h2_he
-            self.mass_fractions["He"][:] = 0.238 * h2_he
-        else:
-            self.mass_fractions["H2"][:] = 0.0
-            self.mass_fractions["He"][:] = 0.0
-            for sp in line_species:
-                self.mass_fractions[sp] /= _msum
-
-        mmw = compute_mean_molar_masses(self.mass_fractions)
+        mmw = self._set_free_chemistry(atm_params[6:])
 
         _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
@@ -416,24 +421,7 @@ class GuillotFreeChem(IsothermalFreeChem):
             gravity = ref_gravity,
         ) 
 
-        line_species = self.radtrans.line_species
-        mmrs = 10.0 ** atm_params[8:8+len(line_species)]
-
-        for sp, mmr in zip(line_species, mmrs):
-            self.mass_fractions[sp][:] = mmr
-
-        _msum = float(mmrs.sum())
-        if _msum <= 1.0:
-            h2_he = 1.0 - _msum
-            self.mass_fractions["H2"][:] = 0.762 * h2_he
-            self.mass_fractions["He"][:] = 0.238 * h2_he
-        else:
-            self.mass_fractions["H2"][:] = 0.0
-            self.mass_fractions["He"][:] = 0.0 
-            for sp in line_species:
-                self.mass_fractions[sp] /= _msum
-
-        mmw = compute_mean_molar_masses(self.mass_fractions)
+        mmw = self._set_free_chemistry(atm_params[8:])
 
         _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
@@ -595,24 +583,7 @@ class M09FreeChem(IsothermalFreeChem):
 
         temperatures = self.get_temperatures(self.pressures_bar, *atm_params[5:10])
 
-        line_species = self.radtrans.line_species
-        mmrs = 10.0 ** atm_params[10:10+len(line_species)]
-
-        for sp, mmr in zip(line_species, mmrs):
-            self.mass_fractions[sp][:] = mmr
-
-        _msum = float(mmrs.sum())
-        if _msum <= 1.0:
-            h2_he = 1.0 - _msum
-            self.mass_fractions["H2"][:] = 0.762 * h2_he
-            self.mass_fractions["He"][:] = 0.238 * h2_he
-        else:
-            self.mass_fractions["H2"][:] = 0.0
-            self.mass_fractions["He"][:] = 0.0 
-            for sp in line_species:
-                self.mass_fractions[sp] /= _msum
-
-        mmw = compute_mean_molar_masses(self.mass_fractions)
+        mmw = self._set_free_chemistry(atm_params[10:])
 
         _, transit_radius_cm, _add = self._transit_radii(
             temperatures                = temperatures,
