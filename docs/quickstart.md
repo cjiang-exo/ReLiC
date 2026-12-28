@@ -144,8 +144,8 @@ cloud_p     = ["UP", -8, 2, -inf, inf, "cloud-top pressure", "log10bar"]
 cloud_f     = ["UP", 0.0, 1.0, 0, 1.0, "cloud fraction", ""]
 haze_f      = ["UP", -3, 6, -inf, inf, "haze factor", "log10"]
 temp0       = ["UP", 300, 3000, -inf, inf, "temperature", "K"]
-x_h2o       = ["UP", -12, -1, -inf, inf, "mass fraction of H2O", "log10"]
-x_co2       = ["UP", -12, -1, -inf, inf, "mass fraction of CO2", "log10"]
+x_h2o       = ["UP", -12, -1, -inf, inf, "volume mixing ratio of H2O", "log10"]
+x_co2       = ["UP", -12, -1, -inf, inf, "volume mixing ratio of CO2", "log10"]
 
 [SAMPLER]
 method      = "nautilus" 
