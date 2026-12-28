@@ -21,7 +21,7 @@ from datetime import datetime
 from nautilus import Sampler as NautilusSampler
 
 from .atmosphere import BaseAtmosphere
-from .limb_darkening import DirectLDTkLD as ResponseLDTkLD
+from .limb_darkening import DirectLDTkLD as ResponseLDTkLD, stellar_grid_limits
 from .tslpf import NewTSLPF, GP2D_MODELS
 from .luas_gp import prepare_grid, drop_incomplete
 from .white import NewWhiteLPF
@@ -281,6 +281,7 @@ class Relic:
             teff    = tuple(self.cfg['STAR']['teff']),
             logg    = tuple(self.cfg['STAR']['logg']),
             metal   = tuple(self.cfg['STAR']['metal']),
+            limits  = stellar_grid_limits(self.cfg['PRIORS']['STAR'], self.cfg['STAR']),
             dataset = 'visir'
         )
 
@@ -313,13 +314,26 @@ class Relic:
         print("Updating parameters and priors...")
         self.exoiris.ps.thaw()
 
-        """ Update the bounds of stellar parameters based on LDTk model """
-        _tid = self.exoiris.ps.find_pid("teff")
-        _gid = self.exoiris.ps.find_pid("logg")
-        _mid = self.exoiris.ps.find_pid("metal")
-        self.exoiris.ps[_tid].bounds = self.ldmodel.sc.client.teffl
-        self.exoiris.ps[_gid].bounds = self.ldmodel.sc.client.loggl
-        self.exoiris.ps[_mid].bounds = self.ldmodel.sc.client.zl
+        for name, prior in self.cfg['PRIORS']['TRANSIT'].items():
+            if len(prior) == 4:
+                raise ValueError(f'Missing upper prior bound for {name}')
+            if len(prior) >= 5:
+                lower, upper = prior[3:5]
+                if not lower < upper:
+                    raise ValueError(f'Invalid prior bounds for {name}: {lower}, {upper}')
+                self.exoiris.ps[self.exoiris.ps.find_pid(name)].bounds = (lower, upper)
+
+        # Grid nodes bracket the prior and can extend beyond its hard limits.
+        star_priors = self.cfg['PRIORS']['STAR']
+        client = self.ldmodel.sc.client
+        for name, grid in (('teff', client.teffl), ('logg', client.loggl), ('metal', client.zl)):
+            lower, upper = grid
+            prior = star_priors.get(name)
+            if prior is not None and len(prior) >= 5:
+                lower, upper = max(lower, prior[3]), min(upper, prior[4])
+                if lower >= upper:
+                    raise ValueError(f'No overlap between LDTk and configured bounds for {name}.')
+            self.exoiris.ps[self.exoiris.ps.find_pid(name)].bounds = (lower, upper)
 
         """ Update atmospheric parameters """
         pmap = {"UP": UP, "NP": NP}
@@ -333,18 +347,10 @@ class Relic:
         stellar_parameters = getattr(self.atmos_model, 'stellar_parameters', ())
         extra_stellar = [name for name in stellar_parameters if name not in ('teff', 'logg', 'metal')]
         if extra_stellar:
-            star_priors = self.cfg['PRIORS']['STAR']
             stellar_ps = [GParameter(name, star_priors[name][5], star_priors[name][6],
                                     pmap[star_priors[name][0]](*star_priors[name][1:3]),
                                     star_priors[name][3:5]) for name in extra_stellar]
             self.exoiris.ps.add_global_block('stellar_contamination', stellar_ps)
-            for name in ('teff', 'logg', 'metal'):
-                parameter = self.exoiris.ps[self.exoiris.ps.find_pid(name)]
-                lower, upper = star_priors[name][3:5]
-                parameter.bounds = (max(parameter.bounds[0], lower), min(parameter.bounds[1], upper))
-                if parameter.bounds[0] >= parameter.bounds[1]:
-                    raise ValueError(f'No overlap between LDTk and configured bounds for {name}.')
-
             self.exoiris.ps.freeze()
             self.exoiris.ps.thaw()
             if extra_stellar:
