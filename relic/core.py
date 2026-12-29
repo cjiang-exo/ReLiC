@@ -640,8 +640,9 @@ class Relic:
         return sampler, results
 
     def run_test(self, nsamples:int=3, seed:int=None):
-        """ Sanity check.
-        Draw a few samples and evaluate their log-probability. """
+        """
+        Evaluate prior samples and return all samples and log-probabilities.
+        """
         print("Running a quick sampling test...")
 
         ndim = len(self.exoiris._tsa.ps)
@@ -654,18 +655,20 @@ class Relic:
             evaluation_name = 'likelihood'
 
         elif self.cfg['SAMPLER']['method'] == 'emcee':
-            prior_params = self.sample_from_prior(nsamples)
+            prior_params = self.sample_from_prior(nsamples).reshape(nsamples, ndim)
             evaluate = self.lnposterior_mcmc
             evaluation_name = 'posterior'
 
+        _ = evaluate(prior_params[0]) # warm-up
+        pp = []
         start = perf_counter()
-        pp = [evaluate(p) for p in prior_params]
+        pp.extend(evaluate(p) for p in prior_params)
         elapsed = perf_counter() - start
-        [print(f"lnprob = {_v:.6e}") for _v in pp]
-        if pp:
-            print(f"Average {evaluation_name} evaluation time: {elapsed / len(pp) * 1000:.1f} ms")
-        else:
-            print(f"Average {evaluation_name} evaluation time: unavailable (no samples)")
+        average = f"{elapsed * 1000 / nsamples:.1f} ms" 
+
+        for value in pp:
+            print(f"lnprob = {value:.6e}")
+        print(f"Average {evaluation_name} evaluation time: {average}")
 
         print("Test complete.") 
         return prior_params, pp
