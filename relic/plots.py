@@ -243,23 +243,56 @@ class RelicVisualization:
         return figs
     
     def plot_corners(self, samples=None, weights=None, truths=None, figname="corners.pdf"):
-        """ Make a posterior corner plot. """
-
+        """Return one figure, or a dict of figures when split_corner_plots is enabled."""
         if samples is None:
             samples = self.relic.exoiris._tsa.sampler.flatchain
 
+        labels = [p.name for p in self.relic.exoiris.ps]
+        cfg = self.relic.cfg
+        if not cfg.get('PLOTS', {}).get('split_corner_plots', False):
+            return self._plot_corner(samples, labels, weights, truths, figname)
+
+        print("Splitting corner plots into groups because PLOTS.split_corner_plots is set to True.")
+        groups = {key: [] for key in ('transit', 'star', 'noise', 'atmosphere')}
+        priors = cfg['PRIORS']
+        membership = {name: key for key in groups for name in priors.get(key.upper(), {})}
+        for index, name in enumerate(labels):
+            group = membership.get(name)
+            # ExoIris can supply default priors absent from the configuration.
+            if group is None:
+                if name in ('teff', 'logg', 'metal') or name.startswith(('ldc1_', 'ldc2_')):
+                    group = 'star'
+                elif name.startswith(('sigma_m_', 'gp_', 'gp2d_', 'bias_')):
+                    group = 'noise'
+                else:
+                    group = 'transit'
+            groups[group].append(index)
+
+        figures = {}
+        for group, indices in groups.items():
+            if indices:
+                figures[group] = self._plot_corner(
+                    samples[:, indices], [labels[i] for i in indices], weights,
+                    None if truths is None else [truths[i] for i in indices],
+                    figname, suffix=f'_{group}')
+        return figures
+
+    def _plot_corner(self, samples, labels, weights, truths, figname, suffix=''): 
+        single = len(labels) == 1
         fig = corner.corner(
             samples,
-            labels=[p.name for p in self.relic.exoiris.ps],
+            labels=labels,
             weights=weights,
-            truths=truths,
+            truths=None if single else truths,
             show_titles=True, title_fmt='.4g',
             plot_datapoints=False, plot_density=True,
             range=0.999 * np.ones(samples.shape[1]),
             levels=[0.3935, 0.8647, 0.9889],
             quantiles=[0.16, 0.5, 0.84])
 
-        self._save_figure(fig, figname, 'A preview of posterior distributions is saved as')
+        if single and truths is not None and truths[0] is not None:
+            fig.axes[0].axvline(truths[0], color='#4682b4')
+        self._save_figure(fig, figname, 'A preview of posterior distributions is saved as', suffix=suffix)
         return fig
 
     def plot_ldprofiles(self, teff:float=None, logg:float=None,
@@ -323,7 +356,7 @@ class RelicVisualization:
 
     def plot_transmission_spectra(self, maxlike_param:ndarray,
                                   figname:str="transmission_spectrum.png",
-                                  samples=None, weights=None):
+                                  samples=None, weights=None, draw_samples=200):
         """
         Plot the best-fit spectrum and posterior model standard deviations.
         """
@@ -343,7 +376,7 @@ class RelicVisualization:
                 or not np.all(np.isfinite(weights)) or np.any(weights < 0) or not np.any(weights > 0)):
             raise ValueError('Posterior samples and weights must be nonempty and have valid weights.')
         weights = weights / np.max(weights)
-        indices = np.random.default_rng().choice(len(samples), size=200, replace=True,
+        indices = np.random.default_rng().choice(len(samples), size=draw_samples, replace=True,
                                                  p=weights / weights.sum())
 
         means = [np.zeros_like(ts, dtype=float) for ts in ts_lowres]

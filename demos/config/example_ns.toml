@@ -93,3 +93,7 @@ element_abundances = "data/fastchem/lodders_2025.dat"
 logk               = "data/fastchem/logK.dat"
 logk_condensates   = "data/fastchem/logK_condensates.dat"
 condensation_mode  = "no_condensation"
+
+[PLOTS]
+dpi = 150
+split_corner_plots = true  # Set true to plot each prior group separately.
