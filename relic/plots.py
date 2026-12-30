@@ -114,10 +114,12 @@ class RelicVisualization:
             _w = d.wavelength
 
             zscale = ZScaleInterval(contrast=0.5)
-            vmin, vmax = zscale.get_limits(d.fluxes)
+            fluxes = np.where(d.mask, d.fluxes, np.nan)
+            errors = np.where(d.mask, d.errors, np.nan)
+            vmin, vmax = zscale.get_limits(fluxes)
 
-            _im0 = ax[0].pcolormesh(_t, _w, d.fluxes, shading='auto', vmin=vmin, vmax=vmax, zorder=0)
-            _im1 = ax[1].pcolormesh(_t, _w, d.errors*100, shading='auto', zorder=0)
+            _im0 = ax[0].pcolormesh(_t, _w, fluxes, shading='auto', vmin=vmin, vmax=vmax, zorder=0)
+            _im1 = ax[1].pcolormesh(_t, _w, errors*100, shading='auto', zorder=0)
 
             _blank_grid_gaps(ax, d)
 
@@ -134,6 +136,11 @@ class RelicVisualization:
             [ax[1].axvline(tl, ls='--', color='k', alpha=0.8) for tl in transit_limits]
 
             fig.tight_layout()
+            height = fig.get_figheight() * self.dpi
+            offset = (ax[0].get_position().y0 - ax[1].get_position().y0) * height
+            shift = (offset - round(offset)) / height
+            for panel in (ax[1], _im1.colorbar.ax):
+                panel.set_position(panel.get_position().translated(0, shift))
             figs.append(fig)
             self._save_figure(fig, figname, 'A preview of 2D fluxes is saved as', suffix=f'_d{i}')
         return figs
