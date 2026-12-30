@@ -36,15 +36,13 @@ NM_WHITE_PROFILED = 3
  
 class Relic: 
 
-    def __init__(self, config: str, dpi=100, debug_mode: bool = False):
+    def __init__(self, config: str, debug_mode: bool = False):
         """Initialize from a TOML config file and save diagnostic plots.
 
         Parameters
         ----------
         config: str
-            Path to the TOML configuration file.
-        dpi: int
-            DPI for the generated plots.
+            Path to the TOML configuration file. 
         debug_mode: bool
             If True, enable debug mode for additional logging.
         """
@@ -85,7 +83,7 @@ class Relic:
         else:
             raise ValueError(f"Sampling method should be one of 'nautilus' or 'emcee', got: {self.cfg['SAMPLER']['method']}")
 
-        self.visual = RelicVisualization(self, dpi=dpi, savefig=True)
+        self.visual = RelicVisualization(self, savefig=True)
         self.visual.plot_2dfluxes(figname='fluxes.png')
         self.visual.plot_ldprofiles(figname='ldprofiles.png')
 

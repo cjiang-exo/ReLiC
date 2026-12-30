@@ -41,8 +41,9 @@ def _blank_grid_gaps(ax, d):
 class RelicVisualization:
     """Plot ReLic results and return figures after closing them."""
 
-    def __init__(self, relic: 'Relic', dpi: int = 150, savefig: bool = True):
-        self.relic = relic
+    def __init__(self, relic: 'Relic', savefig: bool = True):
+        self.relic = relic  
+        dpi = self.relic.cfg.get('PLOT', {}).get('dpi', 150)
         self.dpi = dpi
         self.save = savefig
 
