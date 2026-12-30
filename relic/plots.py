@@ -125,7 +125,7 @@ class RelicVisualization:
 
             ax[0].set_title('Fluxes', fontsize='medium')
             ax[1].set_title('Errors [%]', fontsize='medium')
-            [a.set_xlabel('Time') for a in ax]
+            [a.set_xlabel('Time [d]') for a in ax]
             [a.set_ylabel('Wavelength [micron]') for a in ax]
 
             fig.colorbar(_im0, ax=ax[0])
