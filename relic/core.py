@@ -36,15 +36,13 @@ NM_WHITE_PROFILED = 3
  
 class Relic: 
 
-    def __init__(self, config: str, dpi=100, debug_mode: bool = False):
+    def __init__(self, config: str, debug_mode: bool = False):
         """Initialize from a TOML config file and save diagnostic plots.
 
         Parameters
         ----------
         config: str
-            Path to the TOML configuration file.
-        dpi: int
-            DPI for the generated plots.
+            Path to the TOML configuration file. 
         debug_mode: bool
             If True, enable debug mode for additional logging.
         """
@@ -85,7 +83,7 @@ class Relic:
         else:
             raise ValueError(f"Sampling method should be one of 'nautilus' or 'emcee', got: {self.cfg['SAMPLER']['method']}")
 
-        self.visual = RelicVisualization(self, dpi=dpi, savefig=True)
+        self.visual = RelicVisualization(self, savefig=True)
         self.visual.plot_2dfluxes(figname='fluxes.png')
         self.visual.plot_ldprofiles(figname='ldprofiles.png')
 
@@ -169,6 +167,14 @@ class Relic:
             print(f"  {f}", flush=True)
         return [h5py.File(f, 'r') for f in filelist]
     
+    @staticmethod
+    def _check_data_mask(d: TSData) -> None:
+        """Check that preprocessing kept both arrays aligned with the valid samples."""
+        if (not np.array_equal(np.isfinite(d.fluxes), d.mask)
+                or not np.array_equal(np.isfinite(d.errors), d.mask)
+                or np.any(d.errors[d.mask] <= 0)):
+            raise ValueError(f"{d.name}: inconsistent flux/error mask or nonpositive uncertainty")
+
     def _init_TSData(self) -> TSDataGroup:
         """ 
         Build a `TSDataGroup` from the raw files, applying wavelength and time
@@ -226,11 +232,13 @@ class Relic:
                 if keep.sum() < 2:
                     raise ValueError("GP2D requires two or more finite exposure times")
                 time, fluxes, flux_errors = time[keep], fluxes[:, keep], flux_errors[:, keep]
+            valid = np.isfinite(fluxes) & np.isfinite(flux_errors) & (flux_errors > 0)
             dlist.append(TSData(
                 time        = np.asarray(time),
                 wavelength  = wavelength, 
                 fluxes      = fluxes, 
                 errors      = flux_errors, 
+                mask        = valid,
                 wl_edges    = wl_edges, 
                 name        = self.cfg['EXOIRIS']['instruments'][i] + f"_d{i}", 
                 noise_group = self.cfg["EXOIRIS"]["noise_groups"][i], 
@@ -257,6 +265,7 @@ class Relic:
                 if response is None:
                     dlist[-1].mask_outliers(sigma=10.0)
 
+            self._check_data_mask(dlist[-1])
             print("Loaded dataset #{0:d} with nwl={1:d}, nt={2:d}.".format(
                 i, *dlist[i].fluxes.shape
             ), flush=True)
@@ -266,6 +275,7 @@ class Relic:
                 dlist[-1] = dlist[-1].bin_wavelength(r=r, estimate_errors=False)
                 if self.uses_gp2d:
                     drop_incomplete(dlist[-1])
+                self._check_data_mask(dlist[-1])
                 print(f"  Rebinned to resolution R={r}. "
                       f"New nwl={dlist[-1].fluxes.shape[0]}.", flush=True)
             else:
