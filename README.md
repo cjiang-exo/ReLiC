@@ -29,9 +29,10 @@ conda create --name relic python=3.12
 conda activate relic
 conda install -c conda-forge openmpi
 
-git clone -b test https://github.com/cjiang-exo/ReLiC.git
+git clone https://github.com/cjiang-exo/ReLiC.git
 cd ReLiC 
-pip install -e .
+pip install -e . 
+# or pip install -e '.[gp2d]' if you want to enable luas 2D GP
 ```
 **Note:**
 This branch pins [petitRADTRANS 4.0.0rc1](https://petitradtrans.readthedocs.io/en/jax_dev/) from jax_dev for faster transmission spectrum modeling. Please configure the `petitRADTRANS` input data directory and opacity files as described in their [installation guide](https://petitradtrans.readthedocs.io/en/jax_dev/content/installation.html).
