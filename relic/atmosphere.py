@@ -266,6 +266,8 @@ class IsothermalFastChem(BaseAtmosphere):
                 cond_path,
                 0
             )
+            self.fastchem.setParameter("nbSwitchToNewton", 40)
+            self.fastchem.setParameter("nbIterationsChem", 1000)
         else:
             raise FileNotFoundError("FASTCHEM input files not found. Please check the paths in the configuration file.")
         self.fastchem_output = fc.FastChemOutput() 
